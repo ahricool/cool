@@ -178,7 +178,11 @@ function plaques() {
 }
 
 /** Teru teru bozu, hanging from the last eyelet by the crown of its head. */
-function createSunDoll(shared: SharedUniforms, ramp: THREE.Texture) {
+function createSunDoll(
+  shared: SharedUniforms,
+  ramp: THREE.Texture,
+  cordMaterial: THREE.MeshBasicMaterial,
+) {
   const b = new ToonBuilder();
   // Neutral highlights and soft grey folds, independent of the warm wood light.
   const fabric = new THREE.MeshMatcapMaterial({
@@ -213,6 +217,13 @@ function createSunDoll(shared: SharedUniforms, ramp: THREE.Texture) {
   // A separate neck pivot lets the cloth trail the head.
   const skirt = new THREE.Mesh(cloth.translate(0, -16, 0), fabric);
   skirt.position.y = -54;
+  const neckCord = new THREE.Mesh(
+    new THREE.TorusGeometry(7.1, 1.35, 8, 32),
+    cordMaterial,
+  );
+  neckCord.rotation.x = Math.PI / 2;
+  neckCord.position.y = -1.8;
+  skirt.add(neckCord);
   const flat = { outline: false };
   for (const side of [-1, 1]) {
     b.ball(2.15, 'roofEdge', side * 7, -36, 18, [1, 1.35, 0.6], flat);
@@ -220,8 +231,6 @@ function createSunDoll(shared: SharedUniforms, ramp: THREE.Texture) {
       ...flat,
       still: true,
     });
-    b.beam([0, -56, 10], [side * 10, -55, 9], 2, 'red', 5, flat);
-    b.beam([0, -57, 9], [side * 6, -66, 14], 1.6, 'redDark', 2.2, flat);
   }
   const smile = new THREE.QuadraticBezierCurve3(
     new THREE.Vector3(-4, -40, 19),
@@ -229,7 +238,6 @@ function createSunDoll(shared: SharedUniforms, ramp: THREE.Texture) {
     new THREE.Vector3(4, -40, 19),
   );
   b.part(new THREE.TubeGeometry(smile, 10, 1.15, 6), 'roofEdge', 0, 0, 0, flat);
-  b.ball(3.7, 'redDark', 0, -56, 13, [1, 1, 0.75], flat);
   const doll = b.build(shared, ramp, { castShadow: false });
   doll.add(head, skirt);
   doll.scale.setScalar(DOLL_SCALE);
@@ -470,15 +478,15 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
   const cords = boards.map(() => string.clone());
   // The long cord pivots at the lowest eyelet.
   const pendant = new THREE.Group();
-  const { doll, skirt } = createSunDoll(shared, ramp);
+  const { doll, skirt } = createSunDoll(shared, ramp, string.material);
   pendant.add(string, doll);
   // The pair hangs from the top knot, just above the first plaque.
   const left = createBell();
   const right = left.clone();
-  left.position.set(-3, 32, 5);
-  right.position.set(3, 32, 5);
-  left.scale.setScalar(0.87);
-  right.scale.setScalar(0.8);
+  left.position.set(-4, 51, 5);
+  right.position.set(4, 51, 5);
+  left.scale.setScalar(1.74);
+  right.scale.setScalar(1.6);
   boards[0]!.add(left, right);
   root.add(...boards, ...cords, pendant);
 
