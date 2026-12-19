@@ -430,6 +430,28 @@ test('cliffs have distinct, repeatable shapes with watertight outward faces', ()
   assert.ok(shapes.size > 1);
 });
 
+test('a rock bed keeps its broad planting surface with or without turf', () => {
+  const bed: Rock = {
+    crown: [4, -12, 10],
+    foot: [4.3, -16, 9.7],
+    width: 3.6,
+    depth: 2.3,
+    facing: 0.28,
+    tilt: [-0.25, -0.27],
+    grass: false,
+    bedded: true,
+  };
+  const faces = rockFaces(bed);
+  assert.deepEqual(rockFaces({ ...bed, grass: true }), faces);
+  const top = faces[0]!;
+  const centre = new THREE.Vector3(...bed.crown);
+  const area = top.reduce((sum, point, i) => {
+    const next = top[(i + 1) % top.length]!;
+    return sum + new THREE.Triangle(centre, point, next).getArea();
+  }, 0);
+  assert.ok(area > bed.width * bed.depth);
+});
+
 test('rounded cliff edges meet the flat faces and turf without gaps or flipped triangles', () => {
   const builder = new ToonBuilder();
   addRock(

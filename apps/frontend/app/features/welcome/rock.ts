@@ -85,6 +85,8 @@ export interface Rock {
   // Rise across each half-axis at the crown, in world units.
   tilt: [number, number];
   grass: boolean;
+  // Broad beds retain their upper plane even where there is no turf.
+  bedded?: boolean;
 }
 
 // The crown sits at y=0 and the root at y=-1 before scaling. Each plane has
@@ -106,6 +108,7 @@ export function rockFaces(rock: Rock) {
   function cut(u: number, v: number, w: number, limit: number) {
     planes.push({ normal: new THREE.Vector3(u, v, w), limit });
   }
+  const broadTop = grass || rock.bedded;
   const h = y - by;
   cut(-tilt[0] / h, 1, -tilt[1] / h, 0);
   cut((random() - 0.5) * 0.26, -1, (random() - 0.5) * 0.3, 1);
@@ -114,8 +117,12 @@ export function rockFaces(rock: Rock) {
   const taper = 0.08 + random() * 0.36;
   for (let i = 0; i < count; i++) {
     const a = yaw + ((i + (random() - 0.5) * 0.48) * Math.PI * 2) / count;
-    const top = (grass ? 0.77 : 0.56) + random() * 0.38;
-    const bottom = 0.78 + taper + random() * 0.32;
+    const top = rock.bedded
+      ? 0.81 + random() * 0.18
+      : (grass ? 0.77 : 0.56) + random() * 0.38;
+    const bottom = rock.bedded
+      ? 0.84 + taper * 0.42 + random() * 0.14
+      : 0.78 + taper + random() * 0.32;
     cut(Math.sin(a), bottom - top, Math.cos(a), top);
   }
   // Break individual corners with oblique planes, leaving neighbouring
@@ -123,10 +130,10 @@ export function rockFaces(rock: Rock) {
   const breaks = 3 + Math.floor(random() * 5);
   for (let i = 0; i < breaks; i++) {
     const a = random() * Math.PI * 2;
-    const dip = 0.68 + random() * 2.4;
+    const dip = (rock.bedded ? 1.95 : 0.68) + random() * 2.4;
     const high = i % 3 !== 2;
     const offset = high
-      ? (grass ? 0.49 : 0.09) + random() * 0.56
+      ? (broadTop ? 0.49 : 0.09) + random() * 0.56
       : 0.39 + random() * 0.52;
     cut(
       Math.sin(a),
@@ -139,13 +146,14 @@ export function rockFaces(rock: Rock) {
   // ratio so the break is visible on both narrow fins and wide ledges.
   for (const side of [-1, 1]) {
     const angle = side * (0.18 + random() * 1.09);
-    const inset = (grass ? 0.37 : 0.06) + random() * 0.36;
-    const dip = (h / depth) * (0.29 + random() * 1.48);
+    const inset = (broadTop ? 0.37 : 0.06) + random() * 0.36;
+    const dip =
+      (rock.bedded ? 1.5 : 0) + (h / depth) * (0.29 + random() * 1.48);
     cut(Math.sin(angle), dip, Math.cos(angle), inset);
   }
   // A slanted underside sinks the exposed toe back into the next rock.
   const toe = (random() - 0.5) * 1.08;
-  const slope = 1.6 + random() * 1.56;
+  const slope = (rock.bedded ? 3.8 : 1.6) + random() * 1.56;
   cut(Math.sin(toe), -slope, Math.cos(toe), slope + 0.22);
   const polygons = simplifyCorners(planes, 2 + count);
   const c = Math.cos(facing),
