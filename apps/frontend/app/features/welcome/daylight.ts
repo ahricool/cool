@@ -102,10 +102,11 @@ export function createDaylight(
   const sky = new THREE.HemisphereLight();
   const moon = new THREE.DirectionalLight(0x9db8ff, 0);
   moon.position.set(6, 10, -5);
-  /** Stone lantern light at full night: a soft glow, not a floodlight. */
-  const lampStrength = 0.55;
+  // The stone cap sits just above the flame. A shallow falloff keeps
+  // the underside and lattice from blooming into a single white patch.
+  const lampStrength = 0.24;
   const lamps = lanterns.map(({ x, y, z }) => {
-    const light = new THREE.PointLight(0xffb45e, 0, 3.6, 1.6);
+    const light = new THREE.PointLight(0xffb45e, 0, 3.1, 0.55);
     light.position.set(x, y, z);
     return light;
   });

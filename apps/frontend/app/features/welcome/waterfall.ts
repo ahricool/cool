@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { brush, flower } from './groundcover';
 import { bankPoint, brook, spring } from './summit';
 import {
   cascades,
@@ -213,6 +214,14 @@ function plantBank(
         0,
       );
       if (moss && j === 0) {
+        brush(
+          b,
+          px + Math.cos(t) * s * 0.68,
+          y,
+          pz + Math.sin(t) * s * 0.68,
+          s * 0.86,
+          'green',
+        );
         for (let k = -2; k <= 2; k++)
           b.beam(
             [px, y, pz],
@@ -320,6 +329,14 @@ function sourcePond(b: ToonBuilder, material: THREE.Material) {
       0,
     );
     if (moss && i % 3 === 0) {
+      brush(
+        b,
+        x + 0.15 * Math.cos(angle),
+        0.032,
+        z - 0.15 * Math.sin(angle),
+        0.24,
+        'green',
+      );
       for (let j = -2; j <= 2; j++)
         b.beam(
           [x, 0.08, z],
@@ -354,17 +371,7 @@ function sourcePond(b: ToonBuilder, material: THREE.Material) {
         { rotation: [-Math.PI / 2, 0, a], outline: false, still: true },
       );
     }
-    for (let j = 0; j < 6; j++)
-      b.ball(
-        0.064,
-        j % 2 ? 'blossomLight' : 'blossom',
-        x + Math.cos(j) * 0.067,
-        spring.y + 0.057,
-        z + Math.sin(j) * 0.067,
-        [1, 0.7, 1],
-        { outline: false, still: true },
-        0,
-      );
+    flower(b, x, spring.y + 0.024, z, 0.157, 'blossomDeep', true);
   }
   // Place the pebbles against the actual stream edges, leaving an open mouth.
   for (let i = 1; i < brook.length - 1; i++) {

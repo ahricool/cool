@@ -117,13 +117,14 @@ export function fitWelcomeCamera(
           Math.max(1, (summit ? 1.25 : 1.17) / aspect),
       ),
   );
-  // Centre the orbit on the courtyard, leaving room for the cliff below.
+  // Give the tall cherry headroom on wide screens. Keep the horizontal
+  // shift proportional to the viewport width on narrow phones.
   if (summit)
     camera.setViewOffset(
       aspect,
       1,
-      -0.05 * Math.max(0, 1 - aspect),
-      0.088,
+      -0.02 * aspect * Math.max(0, 1 - aspect),
+      0.088 - 0.048 * THREE.MathUtils.smoothstep(aspect, 1, 1.25),
       aspect,
       1,
     );
@@ -132,7 +133,7 @@ export function fitWelcomeCamera(
 
 export function createWelcomeCamera(aspect = 1) {
   const camera = new THREE.PerspectiveCamera(38, aspect, 0.1, 260);
-  camera.position.set(10.8, 9.4, 31.4);
+  camera.position.set(10.8, 9.4, 31.4).lerp(welcomeFocus, 0.12);
   camera.lookAt(welcomeFocus);
   fitWelcomeCamera(camera, aspect);
   camera.updateMatrixWorld();

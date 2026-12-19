@@ -1,3 +1,4 @@
+import { brush } from './groundcover';
 import { lookout, terrace } from './layout';
 import { buildLantern, railing, smallGable } from './structures';
 import { seeded, type ToonBuilder } from './toon';
@@ -94,16 +95,7 @@ export function buildRearGarden(b: ToonBuilder) {
       0,
     );
     if (i % 6 === 0)
-      b.ball(
-        0.13 + random() * 0.09,
-        i % 4 ? 'shrubGreen' : 'moss',
-        px,
-        y + 0.06,
-        -5.86,
-        [1.17, 0.87, 1],
-        { outline: false },
-        1,
-      );
+      brush(b, px, y, -5.86, 0.13 + random() * 0.09, 'green', true);
   }
   // A small wayside shrine flanked by two votive lamps.
   const x = 2.96,
@@ -128,15 +120,18 @@ export function buildRearGarden(b: ToonBuilder) {
   for (let i = 0; i < 27; i++) {
     const px = -3.55 + random() * 1.4,
       pz = -7.72 + random() * 0.66;
-    b.ball(
-      0.06 + random() * 0.18,
-      i % 4 ? 'moss' : 'stoneDark',
-      px,
-      y + 0.04,
-      pz,
-      [1, 0.86, 1],
-      { outline: false },
-      0,
-    );
+    const r = 0.06 + random() * 0.18;
+    if (i % 4) brush(b, px, y, pz, r, 'green', true);
+    else
+      b.ball(
+        r,
+        'stoneDark',
+        px,
+        y + 0.04,
+        pz,
+        [1, 0.86, 1],
+        { outline: false },
+        0,
+      );
   }
 }

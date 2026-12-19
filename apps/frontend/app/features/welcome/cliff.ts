@@ -100,19 +100,26 @@ const relief = /* glsl */ `
     // Moss trails down from the lip and collects in pockets along side
     // joints, with denser growth near the spray of the falls.
     float mossSeed = fract(seed*7.13);
-    if (mossSeed < .39 + damp*.27 && height > .34 && n.y > -.45) {
-      vec2 q = vec2(uv.x*3.6+seed*62., y*3.);
-      float growth = hazeNoise(q)*.58 + hazeNoise(q*3.8)*.30 + hazeNoise(q*9.)*.12;
+    if (mossSeed < .44 + damp*.27 && height > .3 && n.y > -.45) {
+      // Sample the stone in world space so patches keep their scale
+      // across narrow facets and wrap over bevelled edges.
+      vec2 q = vec2(dot(pos.xz,vec2(.83,.56)),pos.y) * 3.1;
+      vec2 across = vec2(dot(pos.xz,vec2(-.56,.83)),pos.y) * 3.1;
+      float fine = hazeNoise((q + across * .72) * 6.);
+      float growth = hazeNoise(q)*.33 + hazeNoise(across)*.27 + hazeNoise(pos.xz*13. + pos.y*6.)*.22 + fine*.18;
       float centre = .2 + fract(seed*33.)*.6;
-      float lip = .14 - y*.61 - abs(uv.x-centre)*.81;
+      float lip = .16 - y*.51 - abs(uv.x-centre)*.84;
       float edge = seed < .5 ? uv.x : 1.-uv.x;
       float band = height * (.29 + .46 * fract(seed*23.4));
       float side = .035 - abs(y-band+edge*.83)*.36 - abs(edge-.13)*.94;
       float cover = growth + damp*.09 + max(lip, height > 2. ? side : -1.);
-      float mask = smoothstep(.39,.435,cover);
-      vec3 moss = mix(vec3(.025,.175,.215), vec3(.14,.56,.31),lit);
-      moss += vec3(.18,.15,.025)*smoothstep(.45,.71,cover)*lit;
-      colour = mix(colour, moss*(.19+.81*cliffDay),mask);
+      float fringe = smoothstep(.355,.447,cover);
+      float core = smoothstep(.47,.58,cover);
+      vec3 shadeMoss = mix(vec3(.036,.113,.145),vec3(.055,.22,.19),core);
+      vec3 sunMoss = mix(vec3(.16,.34,.12),vec3(.095,.48,.22),core);
+      vec3 moss = mix(shadeMoss,sunMoss,lit);
+      moss += vec3(.17,.16,.036) * lit * smoothstep(.56,.82,fine) * fringe;
+      colour = mix(colour, moss*(.19+.81*cliffDay), fringe*(.67+.33*core));
     }
     return colour;
   }

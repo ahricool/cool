@@ -1,5 +1,6 @@
 import { summitTrees, summitRocks, nearWater, onSummit } from './summit';
 import * as THREE from 'three';
+import { brush, flower } from './groundcover';
 import { cedar, mapleLeaf, pine } from './vegetation';
 import { buildSummitCherries } from './cherry';
 import { buildRearGarden } from './rear-garden';
@@ -171,14 +172,110 @@ function buildTerrace(b: ToonBuilder, random: Random) {
     );
 }
 
-function komainu(b: ToonBuilder, x: number, z: number, facing: number) {
-  b.box(0.42, 0.34, 0.42, 'stone', x, 0.17, z);
-  b.box(0.48, 0.06, 0.48, 'stoneLight', x, 0.37, z);
-  b.ball(0.16, 'stoneLight', x, 0.55, z - 0.04, [1, 1.1, 1.2]);
-  b.ball(0.15, 'stoneLight', x + facing * 0.02, 0.78, z + 0.06, [1.05, 1, 1]);
-  b.ball(0.07, 'stoneDark', x + facing * 0.11, 0.87, z + 0.06, [0.7, 1, 1]);
-  b.ball(0.06, 'stone', x, 0.72, z + 0.18, [1.2, 0.8, 1]);
-  b.ball(0.07, 'stone', x - facing * 0.04, 0.52, z - 0.2, [1, 1.4, 1]);
+// Paired stone cats turn slightly towards the approach. One is dozing.
+function stoneCat(b: ToonBuilder, x: number, z: number, facing: number) {
+  const plain = { outline: false };
+  b.slab(0.48, 0.48, 0.09, 0.09, 'stoneDark', x, z, 0.05);
+  b.slab(0.4, 0.4, 0.23, 0.32, 'stone', x, z, 0.035);
+  b.slab(0.44, 0.44, 0.035, 0.35, 'stoneDark', x, z, 0.04, plain);
+  b.slab(0.48, 0.48, 0.06, 0.41, 'stoneLight', x, z, 0.045);
+  const frame = new THREE.Matrix4()
+    .makeRotationY(facing * 0.24)
+    .setPosition(x, 0.41, z);
+  b.withTransform(frame, () => {
+    b.ball(0.15, 'stone', 0, 0.125, -0.045, [1.05, 0.86, 1.04]);
+    b.ball(0.13, 'stoneLight', 0, 0.196, 0.01, [0.94, 1.32, 0.87], plain);
+    for (const side of [-1, 1]) {
+      b.beam(
+        [side * 0.062, 0.21, 0.06],
+        [side * 0.055, 0.033, 0.122],
+        0.042,
+        'stoneLight',
+        0.033,
+        plain,
+      );
+      b.ball(
+        0.042,
+        'stoneLight',
+        side * 0.055,
+        0.03,
+        0.13,
+        [1.06, 0.76, 1.45],
+        plain,
+      );
+    }
+    const tail = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.074, -0.15),
+      new THREE.Vector3(-facing * 0.15, 0.04, -0.105),
+      new THREE.Vector3(-facing * 0.186, 0.036, 0.056),
+      new THREE.Vector3(-facing * 0.14, 0.066, 0.141),
+      new THREE.Vector3(-facing * 0.126, 0.109, 0.127),
+    ]);
+    b.part(
+      new THREE.TubeGeometry(tail, 14, 0.031, 7, false),
+      'stone',
+      0,
+      0,
+      0,
+      plain,
+    );
+    b.ball(0.031, 'stoneDark', ...tail.getPoint(1).toArray(), [1, 1, 1], plain);
+    b.cylinder(0.134, 0.13, 0.045, 'redDark', 0, 0.273, 0.026, 16, plain);
+    b.ball(0.031, 'gold', 0, 0.246, 0.162, [1, 1.12, 1], plain);
+    b.ball(0.152, 'stoneLight', 0, 0.389, 0.044, [1.13, 0.91, 0.96], {}, 2);
+    for (const side of [-1, 1]) {
+      const rotation: THREE.Vector3Tuple = [0, Math.PI / 4, -side * 0.33];
+      b.cylinder(0.092, 0.007, 0.145, 'stone', side * 0.101, 0.501, 0.034, 4, {
+        rotation,
+      });
+      b.cylinder(0.051, 0, 0.095, 'stoneDark', side * 0.105, 0.506, 0.067, 4, {
+        rotation,
+        ...plain,
+      });
+      if (facing > 0)
+        b.ball(
+          0.019,
+          'roofEdge',
+          side * 0.068,
+          0.4,
+          0.177,
+          [0.85, 1.15, 0.65],
+          plain,
+        );
+      else
+        for (const tilt of [-1, 1])
+          b.box(
+            0.03,
+            0.009,
+            0.012,
+            'roofEdge',
+            side * 0.066 + tilt * 0.012,
+            0.397,
+            0.178,
+            { ...plain, rotation: [0, side * 0.38, -tilt * 0.42] },
+          );
+      b.ball(
+        0.037,
+        'slab',
+        side * 0.031,
+        0.358,
+        0.177,
+        [1.12, 0.75, 0.56],
+        plain,
+      );
+      for (const k of [-1, 1])
+        b.beam(
+          [side * 0.084, 0.352 + k * 0.01, 0.167],
+          [side * 0.13, 0.352 + k * 0.018, 0.133],
+          0.005,
+          'stoneDark',
+          0.003,
+          plain,
+          4,
+        );
+    }
+    b.ball(0.014, 'woodDark', 0, 0.373, 0.196, [1.24, 0.84, 0.7], plain);
+  });
 }
 
 function buildCourtyard(b: ToonBuilder, random: Random) {
@@ -272,8 +369,8 @@ function buildCourtyard(b: ToonBuilder, random: Random) {
         { scale: [1.2, 1, 0.9], rotation: [0, random() * 3, 0] },
       );
     }
-  komainu(b, -1.3, 1.2, 1);
-  komainu(b, 1.3, 1.2, -1);
+  stoneCat(b, -1.3, 1.2, 1);
+  stoneCat(b, 1.3, 1.2, -1);
 }
 
 /** Early-winter Japanese maple (momiji): forked limbs with pairs of red-gold leaves. */
@@ -303,6 +400,8 @@ function maple(
   b.beam(crook, fork, 0.12 * s, 'bark', 0.085 * s, {}, 6);
 
   // Spreading limbs reaching toward the temizuya and arching into layered tiers.
+  // Extra growth uses its own sequence so the rest of the garden stays put.
+  const extra = seeded(81571);
   const boughs = [
     {
       from: crook,
@@ -358,22 +457,56 @@ function maple(
         [0.04, 0.16, -0.04, 0.28, 'mapleGold'],
       ] as const,
     },
+    {
+      from: crook,
+      to: [x - 0.68 * s, y + 1.44 * s, z + 0.23 * s] as THREE.Vector3Tuple,
+      r: 0.058,
+      jitter: extra,
+      clusters: [
+        [-0.16, -0.04, 0.1, 0.29, 'mapleDeep'],
+        [0.08, 0.06, -0.17, 0.32, 'mapleRed'],
+        [-0.08, 0.13, 0.13, 0.27, 'mapleOrange'],
+      ] as const,
+    },
+    {
+      from: fork,
+      to: [x + 0.38 * s, y + 1.79 * s, z + 0.73 * s] as THREE.Vector3Tuple,
+      r: 0.052,
+      jitter: extra,
+      clusters: [
+        [0.16, -0.03, 0.13, 0.31, 'mapleRed'],
+        [-0.12, 0.04, 0.06, 0.28, 'mapleOrange'],
+        [0.1, 0.12, -0.13, 0.28, 'mapleGold'],
+      ] as const,
+    },
+    {
+      from: fork,
+      to: [x - 0.39 * s, y + 2.08 * s, z - 0.18 * s] as THREE.Vector3Tuple,
+      r: 0.049,
+      jitter: extra,
+      clusters: [
+        [-0.18, -0.03, -0.05, 0.3, 'mapleRed'],
+        [-0.11, 0.09, 0.15, 0.31, 'mapleOrange'],
+        [0.13, 0.12, 0.01, 0.25, 'mapleGold'],
+      ] as const,
+    },
   ];
   const leaf = mapleLeaf();
   const foliage = seeded(36947);
   const plain = { outline: false };
   for (const bough of boughs) {
     b.beam(bough.from, bough.to, bough.r * s, 'bark', 0.028 * s, {}, 5);
+    const jitter = bough.jitter ?? random;
     const [bx, by, bz] = bough.to;
     for (const [dx, dy, dz, radius, tone] of bough.clusters) {
       const fork = new THREE.Vector3(
-        bx + (dx + (random() - 0.5) * 0.05) * s,
+        bx + (dx + (jitter() - 0.5) * 0.05) * s,
         by + dy * 1.38 * s,
-        bz + (dz + (random() - 0.5) * 0.05) * s,
+        bz + (dz + (jitter() - 0.5) * 0.05) * s,
       );
-      const lift = 0.1 + random() * 0.35;
-      const phase = random() * Math.PI;
-      const tilt = (random() - 0.5) * 0.48;
+      const lift = 0.1 + jitter() * 0.35;
+      const phase = jitter() * Math.PI;
+      const tilt = (jitter() - 0.5) * 0.48;
       b.beam(bough.to, fork.toArray(), 0.019 * s, 'twig', 0.01 * s, plain, 4);
       for (let i = 0; i < 13; i++) {
         const a = phase + i * 2.4;
@@ -649,15 +782,18 @@ function shrub(
   flowers = true,
 ) {
   const y = groundAt(x, z) + 0.02;
-  for (let i = 0; i < 4; i++)
-    b.ball(
-      (0.26 + random() * 0.1) * s,
-      i === 3 ? 'leafLight' : i % 2 ? 'leaf' : 'leafDeep',
+  for (let i = 0; i < 4; i++) {
+    const r = (0.26 + random() * 0.1) * s;
+    brush(
+      b,
       x + (random() - 0.5) * 0.5 * s,
-      y + (0.18 + (i === 3 ? 0.12 : 0)) * s,
+      y + (i === 3 ? 0.14 : 0) * s,
       z + (random() - 0.5) * 0.4 * s,
-      [1.2, 0.85, 1.1],
+      r,
+      'green',
+      true,
     );
+  }
   if (flowers)
     for (let i = 0; i < 9; i++)
       b.ball(
@@ -758,18 +894,31 @@ function scatter(b: ToonBuilder, random: Random) {
       'azalea',
       'blossomLight',
     ] as const);
-    b.ball(0.035, tone, x, 0.05, z, [1, 0.7, 1], { outline: false }, 0);
-    if (placed % 3 === 0)
-      b.ball(
-        0.03,
-        tone,
-        x + 0.07,
-        0.045,
-        z + 0.04,
-        [1, 0.7, 1],
-        { outline: false },
-        0,
+    const y = groundAt(x, z);
+    const height = 0.07 + 0.06 * Math.abs(Math.sin(x * 21 + z));
+    b.beam(
+      [x, y, z],
+      [x, y + height, z],
+      0.008,
+      'leafDeep',
+      0.005,
+      { outline: false, still: true },
+      4,
+    );
+    flower(b, x, y + height, z, 0.049, tone);
+    if (placed % 3 === 0) {
+      const bud: THREE.Vector3Tuple = [x + 0.055, y + height * 0.65, z + 0.036];
+      b.beam(
+        [x, y + height * 0.3, z],
+        bud,
+        0.005,
+        'leafDeep',
+        0.003,
+        { outline: false, still: true },
+        4,
       );
+      flower(b, ...bud, 0.036, tone);
+    }
   }
   // Little cairns of river stones.
   for (const [x, z] of [
@@ -853,7 +1002,7 @@ export function createWelcomeGarden(
   cedar(b, -3.05, terrace.top, -5.55, 1.15);
   cedar(b, 3.0, terrace.top, -5.6, 1.05);
   cedar(b, -1.75, terrace.top, -5.85, 0.9);
-  maple(b, random, -5.55, 0, 0.85, 0.92);
+  maple(b, random, -5.55, 0, 0.85, 1.104);
   broadleaf(b, random, 2.15, terrace.top, -5.9, 0.85);
   bamboo(b, seeded(51291), bambooGroves.temizuya);
   bamboo(b, random, bambooGroves.rear);
