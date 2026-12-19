@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Daylight } from './daylight';
 import { groundAt, lanterns, valley } from './layout';
-import { buildMountain } from './mountain';
+import { buildMountain, meadowDistance, meadowHeight } from './mountain';
 import { cliffLighting } from './cliff';
 import { createWaterfall } from './waterfall';
 import { palette, seeded, ToonBuilder, type SharedUniforms } from './toon';
@@ -124,32 +124,25 @@ function lanternPools() {
   return { root, glow };
 }
 
-/**
- * Ring of the meadow disc, warped so detail sits near the peak. Split so
- * only the inner disc (inside the sun shadow camera) samples the depth map.
- */
-function meadowRing(
-  inner: number,
-  outer: number,
-  rings: number,
-  sectors: number,
-) {
-  const field = new THREE.RingGeometry(inner, outer, sectors, rings);
+// Both rings share their boundary vertices. The grass fades into the
+// forest across the full slope and continues onto the flat valley floor.
+function meadowRing(inner: number, outer: number, rings: number) {
+  const field = new THREE.RingGeometry(inner, outer, 192, rings);
   field.rotateX(-Math.PI / 2);
-  const fieldPosition = field.getAttribute('position');
-  for (let i = 0; i < fieldPosition.count; i++) {
-    const x = fieldPosition.getX(i),
-      z = fieldPosition.getZ(i);
-    const r = Math.hypot(x, z);
-    const scaled = valley.radius * (r / valley.radius) ** 1.6;
-    const k = r > 0 ? scaled / r : 0;
-    fieldPosition.setXYZ(i, x * k, 0, z * k);
+  const position = field.getAttribute('position');
+  const colors = new Float32Array(position.count * 3);
+  const grass = color('meadowDeep'),
+    forest = color('forest');
+  const shade = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      z = position.getZ(i);
+    position.setY(i, meadowHeight(x, z));
+    const blend = THREE.MathUtils.smoothstep(meadowDistance(x, z), 15, 35);
+    shade.lerpColors(grass, forest, blend).toArray(colors, i * 3);
   }
-  const fieldColors = new Float32Array(fieldPosition.count * 3);
-  const grass = color('forest');
-  for (let i = 0; i < fieldPosition.count; i++)
-    grass.toArray(fieldColors, i * 3);
-  field.setAttribute('color', new THREE.BufferAttribute(fieldColors, 3));
+  field.computeVertexNormals();
+  field.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   field.deleteAttribute('uv');
   return field;
 }
@@ -223,23 +216,18 @@ export function createLandscape(
   const random = seeded(2024);
 
   // Inner disc sits in the sun shadow camera; the far field only needs colour.
-  const split = 28;
+  const split = 56;
   const paint = hazeMaterial('meadow', ramp, haze, {
     ...mist,
     near: 24,
     far: valley.radius,
     strength: 0.85,
   });
-  const lawn = new THREE.Mesh(meadowRing(0.01, split + 0.2, 16, 64), paint);
+  const lawn = new THREE.Mesh(meadowRing(0, split, 80), paint);
   lawn.name = 'meadow';
-  lawn.position.y = valley.bottom;
   lawn.receiveShadow = true;
-  const farLawn = new THREE.Mesh(
-    meadowRing(split - 0.2, valley.radius, 24, 64),
-    paint,
-  );
+  const farLawn = new THREE.Mesh(meadowRing(split, valley.radius, 12), paint);
   farLawn.name = 'meadow-far';
-  farLawn.position.y = valley.bottom;
   const pools = lanternPools();
   const b = new ToonBuilder();
   buildMountain(b);
