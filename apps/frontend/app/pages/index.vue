@@ -12,7 +12,7 @@ const hour = ref(10.5);
 // The menu opens on demand and only exists once the scene is ready.
 const menuOpen = ref(false);
 const timeValue = computed(() => {
-  const minutes = Math.round((hour.value % 24) * 60);
+  const minutes = Math.round(hour.value * 60) % (24 * 60);
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 });
 let world: WelcomeWorld | undefined;
@@ -43,7 +43,16 @@ function onFocusOut(event: FocusEvent) {
     closeMenu();
 }
 let clock: ReturnType<typeof setInterval> | undefined;
+let motion: MediaQueryList | undefined;
 let lastTick = 0;
+function syncClock() {
+  clearInterval(clock);
+  if (motion?.matches || state.value !== 'ready') return;
+  // Start a fresh minute without replaying time spent in reduced motion.
+  lastTick = performance.now();
+  weatherUntil = lastTick + WEATHER_MS;
+  clock = setInterval(tick, 250);
+}
 function tick() {
   const now = performance.now();
   const elapsed = Math.min(now - lastTick, 1000);
@@ -66,23 +75,22 @@ onMounted(async () => {
       host.value,
       () => {
         state.value = 'unavailable';
+        clearInterval(clock);
       },
       controls.value,
     );
     world.setHour(hour.value);
     state.value = 'ready';
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      lastTick = performance.now();
-      // The visit opens on the current clear weather; the first roll is a minute in.
-      weatherUntil = lastTick + WEATHER_MS;
-      clock = setInterval(tick, 250);
-    }
+    motion = matchMedia('(prefers-reduced-motion: reduce)');
+    motion.addEventListener('change', syncClock);
+    syncClock();
   } catch {
     if (!cancelled) state.value = 'unavailable';
   }
 });
 onBeforeUnmount(() => {
   cancelled = true;
+  motion?.removeEventListener('change', syncClock);
   clearInterval(clock);
   world?.dispose();
 });

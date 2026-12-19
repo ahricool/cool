@@ -350,8 +350,6 @@ export interface PartOptions {
   rotation?: [number, number, number];
   scale?: [number, number, number];
   outline?: boolean;
-  /** Use the geometry's colours while retaining the tone's material and sway. */
-  vertexColors?: boolean;
   /** Keeps foliage or blossom tones fixed when resting on static surfaces. */
   still?: boolean;
   /** World-space hook and phase for pieces that swing in the breeze. */
@@ -391,7 +389,6 @@ export class ToonBuilder {
       rotation = [0, 0, 0],
       scale = [1, 1, 1],
       outline = true,
-      vertexColors = false,
       still = false,
       dangle,
     }: PartOptions = {},
@@ -399,12 +396,7 @@ export class ToonBuilder {
     const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone();
     geometry.dispose();
     for (const name of Object.keys(piece.attributes))
-      if (
-        name !== 'position' &&
-        name !== 'normal' &&
-        name !== 'cliffFace' &&
-        !(vertexColors && name === 'color')
-      )
+      if (name !== 'position' && name !== 'normal' && name !== 'cliffFace')
         piece.deleteAttribute(name);
     if (!piece.getAttribute('normal')) piece.computeVertexNormals();
     this.matrix.compose(
@@ -435,8 +427,7 @@ export class ToonBuilder {
         : blossoms.has(tone)
           ? `${motion}|blossom`
           : motion;
-    if (!piece.hasAttribute('color'))
-      paint(piece, new THREE.Color(palette[tone]));
+    paint(piece, new THREE.Color(palette[tone]));
     (this.fills.get(fill) ?? this.fills.set(fill, []).get(fill)!).push(piece);
     if (outline) {
       const hull = smoothNormals(piece);

@@ -368,3 +368,24 @@ test('doll pull cord controls time and weather, supports keyboard and fits portr
   await expect(page.locator('.welcome-world a[href="/home"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('the scene clock follows live changes to reduced motion', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  await page.clock.install();
+  await page.goto('/');
+  await sceneReady(page);
+  await page.getByRole('button', { name: '展开或收起菜单' }).click();
+  const slider = page.getByRole('slider', { name: '一天中的时间' });
+  await expect(slider).toHaveAttribute('aria-valuetext', '10:30');
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(slider).not.toHaveAttribute('aria-valuetext', '10:30');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Manual adjustments still work while simulated time is paused.
+  await slider.fill('14');
+  await expect(slider).toHaveAttribute('aria-valuetext', '14:00');
+  await page.clock.fastForward(3000);
+  await expect(slider).toHaveAttribute('aria-valuetext', '14:00');
+});

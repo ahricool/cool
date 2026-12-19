@@ -58,7 +58,7 @@ export interface WelcomeWorld {
 export function mountWelcomeWorld(
   host: HTMLElement,
   unavailable: () => void,
-  /** Controls anchoring the rotating blossom and the suspended ema chain. */
+  /** Controls anchoring the sun doll and the suspended ema chain. */
   menuControls?: HTMLElement,
 ): WelcomeWorld {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
