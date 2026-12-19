@@ -206,7 +206,7 @@ test('welcome controls follow the persisted reader language', async ({
   await expect(page.getByRole('slider', { name: 'Time of day' })).toBeVisible();
   // Recreate the panel between paints, so the final controls have exactly
   // the same bounds and a ResizeObserver alone would miss the new buttons.
-  await page.locator('.blossom-toggle').evaluate(async (toggle) => {
+  await page.locator('.doll-toggle').evaluate(async (toggle) => {
     toggle.click();
     await Promise.resolve();
     toggle.click();
@@ -261,7 +261,7 @@ test('rendered garden rotates, zooms and falls back to the bare background after
   await expectBareBackground(page);
 });
 
-test('blossom dropdown controls time and weather, supports keyboard and fits portrait screens', async ({
+test('doll pull cord controls time and weather, supports keyboard and fits portrait screens', async ({
   page,
 }) => {
   await themeFixture(page);
@@ -274,8 +274,10 @@ test('blossom dropdown controls time and weather, supports keyboard and fits por
     canvas.screenshot({ mask: [page.locator('.world-controls')] });
   const slider = page.getByRole('slider', { name: '一天中的时间' });
   const toggle = page.getByRole('button', { name: '展开或收起菜单' });
-  // No panel or home hit area when only the blossom is visible.
+  // No panel or home hit area when only the doll is visible.
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const dock = await toggle.boundingBox();
+  expect(dock && dock.y >= 0 && dock.y < 40).toBeTruthy();
   await expect(slider).toHaveCount(0);
   await expect(page.locator('.world-controls')).toHaveCount(1);
   await expect(page.locator('.welcome-world a[href="/home"]')).toHaveCount(0);
@@ -288,6 +290,19 @@ test('blossom dropdown controls time and weather, supports keyboard and fits por
     'href',
     '/home',
   );
+  // The same accessible button follows the doll down below the last plaque.
+  const home = page.locator('.home-link');
+  await expect
+    .poll(async () => {
+      const handle = await toggle.boundingBox();
+      const board = await home.boundingBox();
+      return !!handle && !!board && handle.y > board.y + board.height;
+    })
+    .toBe(true);
+  await toggle.click();
+  await expect.poll(() => toggle.boundingBox()).toEqual(dock);
+  await toggle.click();
+  await expect(slider).toBeVisible();
   const morning = await capture();
   await slider.fill('16');
   await expect(slider).toHaveAttribute('aria-valuetext', '16:00');
@@ -300,8 +315,11 @@ test('blossom dropdown controls time and weather, supports keyboard and fits por
   await expect
     .poll(async () => (await capture()).equals(afternoon))
     .toBe(false);
+  // Compare the same sky without the keyboard focus ring above the plaque.
+  await slider.blur();
   const night = await capture();
-  await page.keyboard.press('End');
+  await slider.press('End');
+  await slider.blur();
   await expect(slider).toHaveValue('24');
   await expect.poll(async () => (await capture()).equals(night)).toBe(true);
   const clear = page.getByRole('button', { name: '晴天' });

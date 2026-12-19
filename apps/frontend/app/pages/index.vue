@@ -111,7 +111,7 @@ onBeforeUnmount(() => {
       <button
         ref="trigger"
         type="button"
-        class="blossom-toggle"
+        class="doll-toggle"
         :aria-label="english ? 'Toggle scene menu' : '展开或收起菜单'"
         :aria-expanded="menuOpen"
         :aria-controls="menuOpen ? 'scene-menu' : undefined"
@@ -205,11 +205,18 @@ html[data-surface='welcome'] body {
 .world-controls {
   --inset: 20px;
   position: absolute;
-  top: max(var(--inset), env(safe-area-inset-top));
-  right: max(var(--inset), env(safe-area-inset-right));
-  display: grid;
-  justify-items: end;
-  gap: 7px;
+  --lead: 34px;
+  top: calc(max(var(--inset), env(safe-area-inset-top)) + var(--lead));
+  /* Allow the lower plaques to swing past the top eyelet. */
+  right: calc(32px + env(safe-area-inset-right));
+  /* Keep the chain's coordinate system even when only the doll is visible. */
+  width: 117px;
+  min-height: 1px;
+  height: min(
+    383px,
+    100dvh - 2 * var(--inset) - var(--lead) - 27px - env(safe-area-inset-top) -
+      env(safe-area-inset-bottom)
+  );
   pointer-events: none;
 }
 .welcome-world:not([data-state='ready']) .world-controls {
@@ -227,25 +234,20 @@ html[data-surface='welcome'] body {
   outline: 2px solid #862537;
   outline-offset: 3px;
 }
-.blossom-toggle {
+.doll-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
   z-index: 1;
-  width: 48px;
-  height: 48px;
+  width: 56px;
+  height: 74px;
   pointer-events: auto;
-  border-radius: 50%;
+  border-radius: 36%;
+  touch-action: manipulation;
 }
 .scene-menu {
-  position: relative;
-  margin-right: 32px;
-  width: 117px;
-  /* Keep the Three.js layout scale nonzero even in a collapsed viewport. */
-  min-height: 1px;
-  /* Reserve 22px below the chain for the landing bounce on short screens. */
-  height: min(
-    383px,
-    100dvh - 2 * var(--inset) - 77px - env(safe-area-inset-top) -
-      env(safe-area-inset-bottom)
-  );
+  position: absolute;
+  inset: 0;
 }
 /* Only the focus rings and hit areas are native. The meshes follow these controls. */
 .ema {

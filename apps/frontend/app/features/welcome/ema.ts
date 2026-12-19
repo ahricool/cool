@@ -258,7 +258,27 @@ function createSunDoll(
   const doll = b.build(shared, ramp, { castShadow: false });
   doll.add(head, skirt);
   doll.scale.setScalar(DOLL_SCALE);
-  return { doll, skirt };
+  // Always deform from the sewn shape. The neck stays pinned while the
+  // loose hem bends and ripples a little later than the upper folds.
+  const rest = vertices.array.slice();
+  const pleats = Array.from({ length: vertices.count }, (_, i) => ({
+    weight: THREE.MathUtils.clamp(-vertices.getY(i) / 32, 0, 1) ** 2,
+    phase: 3 * Math.atan2(vertices.getX(i), vertices.getZ(i)),
+  }));
+  function flutterHem(time: number, wind: number, strength: number) {
+    for (const [i, { weight, phase }] of pleats.entries()) {
+      const ripple = Math.sin(phase + 4.6 * time - weight * 1.4) * strength;
+      vertices.setXYZ(
+        i,
+        rest[i * 3]! + weight * (6 * wind + 1.6 * ripple),
+        rest[i * 3 + 1]! + weight * (2.1 * ripple + 2 * wind * wind),
+        rest[i * 3 + 2]! + weight * ripple * 2.4,
+      );
+    }
+    vertices.needsUpdate = true;
+    cloth.computeVertexNormals();
+  }
+  return { doll, skirt, flutterHem };
 }
 
 function createBell() {
@@ -472,22 +492,27 @@ function addIcons(
 }
 
 const OPEN_SECONDS = 3.3;
-const CLOSE_SECONDS = 0.68;
+const CLOSE_SECONDS = 1.35;
 
-/** Fall for 720 ms, then rebound against the taut string. */
+// Travel is measured from the resting doll (0) to the open menu (1).
+// The short initial pull gives way to the weight of the three plaques.
 function drop(time: number, from: number) {
   const impact = 0.72;
-  if (time < impact) return from * (1 - (time / impact) ** 2);
+  if (time < impact) {
+    const tug = 0.042 * Math.sin(Math.PI * Math.min(1, time / 0.22));
+    return THREE.MathUtils.lerp(from, 1, (time / impact) ** 2) + tug;
+  }
   const t = time - impact;
-  return 90 * Math.exp(-2.9 * t) * Math.sin(9.5 * t);
+  return 1 + 0.146 * Math.exp(-2.9 * t) * Math.sin(9.5 * t);
 }
 
-/** A small downward tug precedes the accelerating upward pull. */
-function retract(time: number, from: number, distance: number) {
-  const p = time / CLOSE_SECONDS;
-  const tug = 38 * Math.sin(Math.PI * Math.min(1, p * 2));
-  const pull = Math.max(0, (p - 0.24) / 0.76);
-  return THREE.MathUtils.lerp(from, -distance, pull * pull) + tug;
+function retract(time: number, from: number) {
+  const tug = 0.055 * Math.sin(Math.PI * Math.min(1, time / 0.32));
+  const pull = THREE.MathUtils.smoothstep(time, 0.15, 0.69);
+  const t = Math.max(0, time - 0.69);
+  return (
+    from * (1 - pull) + tug - 0.057 * Math.exp(-5.6 * t) * Math.sin(13 * t)
+  );
 }
 
 /** Smooth, irregular changes in wind pressure, with occasional lulls. */
@@ -529,7 +554,11 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
   const cords = boards.map(() => string.clone());
   // The long cord pivots at the lowest eyelet.
   const pendant = new THREE.Group();
-  const { doll, skirt } = createSunDoll(shared, ramp, string.material);
+  const { doll, skirt, flutterHem } = createSunDoll(
+    shared,
+    ramp,
+    string.material,
+  );
   pendant.add(string, doll);
   // The bells sit directly on the top edge of the first plaque.
   const left = createBell();
@@ -542,23 +571,26 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
   root.add(...boards, ...cords, pendant);
 
   let rows: HTMLElement[] = [];
+  let trigger: HTMLElement;
+  const neck = new THREE.Vector3();
   let scale = 1,
-    chainLength = 0,
+    travel = 0,
     top = 0,
-    elapsed = 0,
-    offset = 0,
-    startOffset = 0;
+    elapsed = CLOSE_SECONDS,
+    extension = 0,
+    startExtension = 0;
   const angles = [0, 0, 0, 0];
-  let startAngles = angles.slice();
+  const impulses = angles.slice();
+  let startImpulses = impulses.slice();
   const gust = breeze(1.55);
   const eddy = breeze(0.46);
-  const joints = [0.043, 0.05, 0.058, 0.11].map((range) => ({
+  const joints = [0.043, 0.05, 0.058, 0.135].map((range) => ({
     range,
     tilt: 0,
     velocity: 0,
   }));
 
-  function drift(dt: number, reduced: boolean) {
+  function drift(time: number, dt: number, reduced: boolean) {
     const air = reduced ? 0 : gust(dt);
     const flutter = reduced ? 0 : eddy(dt);
     // Damped spring at each eyelet. Lower joints inherit the motion above
@@ -577,33 +609,43 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
       }
       upstream = joint.tilt;
     }
-    doll.rotation.y = 0.18 * upstream + 0.08 * flutter;
-    skirt.rotation.z = -0.14 * upstream - 0.105 * flutter;
+    const kick =
+      reduced || elapsed >= (rows.length ? OPEN_SECONDS : CLOSE_SECONDS)
+        ? 0
+        : Math.sin(10 * elapsed) * Math.exp(-2.6 * elapsed);
+    const wind = reduced
+      ? 0
+      : 0.5 * upstream + 0.36 * flutter + 0.2 * Math.sin(time * 3.1);
+    doll.rotation.y = 0.23 * upstream + 0.1 * flutter;
+    skirt.rotation.z = -0.28 * upstream - 0.18 * flutter + 0.32 * kick;
+    skirt.rotation.y = 0.24 * wind;
+    skirt.rotation.x = 0.13 * flutter + 0.2 * kick;
+    flutterHem(time, -wind + 0.6 * kick, reduced ? 0 : 0.52 + Math.abs(wind));
   }
 
-  function layout(panel: HTMLElement | null, origin: DOMRect, unit: number) {
-    // Reverse from the actual pose if the blossom is clicked mid-animation.
+  function layout(controls: HTMLElement, origin: DOMRect, unit: number) {
+    trigger = controls.querySelector<HTMLElement>('.doll-toggle')!;
+    const panel = controls.querySelector('.scene-menu');
+    // Reverse from the actual pose even when clicked during a bounce.
     if (!!panel !== !!rows.length) {
       elapsed = 0;
-      startOffset = offset;
-      startAngles = angles.map(
-        (angle, i) => angle - joints[i]!.tilt * joints[i]!.range,
-      );
+      startExtension = extension;
+      startImpulses = impulses.slice();
     }
     rows = panel ? Array.from(panel.querySelectorAll<HTMLElement>('.ema')) : [];
-    // Only the meshes remain during retraction. The hit areas go away immediately.
-    if (!panel) return;
-    const rect = panel.getBoundingClientRect();
-    // Shorten the string first on landscape phones to preserve the hit areas.
+    const rect = controls.getBoundingClientRect();
     scale =
       PLAQUE_SCALE *
       Math.min(1, rect.width / WIDTH, rect.height / MIN_LAYOUT_HEIGHT);
     const cord = Math.min(CORD_LENGTH, rect.height / scale - SOLID_LENGTH);
-    chainLength = SOLID_LENGTH + cord;
     doll.position.y = HEAD_TOP * DOLL_SCALE - cord;
     string.scale.y = cord + 3;
     string.position.set(0, -string.scale.y / 2, -1);
     top = (rect.top - origin.top) / scale;
+    // Leave a short length of red cord above the doll, keeping the lowest
+    // plaque behind the viewport even on short landscape screens.
+    const peek = Math.min(cord * 0.52, top - 29 / scale);
+    travel = top + EYE + 2 * PITCH + FOOT + cord - peek;
     const x = rect.right - origin.left - (WIDTH * scale) / 2;
     root.position.set(x / unit, -(rect.top - origin.top) / unit, 1);
     root.scale.setScalar(scale / unit);
@@ -612,8 +654,10 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
       row.style.height = HEIGHT + 'px';
       row.style.transformOrigin = `50% ${EYE}px`;
     }
-    if (!root.visible) startOffset = -(top + chainLength);
-    root.visible = true;
+    if (!root.visible) {
+      root.visible = true;
+      update(shared.time.value, 0, true);
+    }
   }
 
   function connect(
@@ -630,23 +674,18 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
     cord.scale.y = length;
   }
 
-  function movePlaques(dt: number, reduced: boolean) {
+  function movePlaques(time: number, dt: number, reduced: boolean) {
     const open = rows.length > 0;
     const duration = open ? OPEN_SECONDS : CLOSE_SECONDS;
     elapsed = reduced ? duration : Math.min(duration, elapsed + dt);
     const moving = elapsed < duration;
-    if (!open && !moving) {
-      root.visible = false;
-      angles.fill(0);
-      drift(0, true);
-      return;
-    }
-    offset = !moving
-      ? 0
+    extension = !moving
+      ? Number(open)
       : open
-        ? drop(elapsed, startOffset)
-        : retract(elapsed, startOffset, top + chainLength);
-    drift(dt, reduced);
+        ? drop(elapsed, startExtension)
+        : retract(elapsed, startExtension);
+    const offset = (extension - 1) * travel;
+    drift(time, dt, reduced);
     // Superimpose the short entrance or exit impulse on the breeze.
     for (let i = 0; i < angles.length; i++) {
       const t = Math.max(0, elapsed - i * (open ? 0.115 : 0.05));
@@ -654,12 +693,17 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
         ? (0.18 + i * 0.045) *
           Math.sin(6 * t) *
           Math.exp(-1.95 * Math.max(0, t - 0.56))
-        : -0.16 * Math.sin(8 * t);
+        : -0.16 * Math.sin(8 * t) * Math.exp(-3.6 * t);
       const joint = joints[i]!;
-      const impulse = moving
-        ? swing + startAngles[i]! * Math.exp(-8 * elapsed)
+      impulses[i] = moving
+        ? swing + startImpulses[i]! * Math.exp(-8 * elapsed)
         : 0;
-      angles[i] = joint.tilt * joint.range + impulse;
+      // The hidden boards stop swinging at the slot. Only the loose
+      // length of red cord continues to sway when the menu is closed.
+      const free = i === 3 ? 1 : THREE.MathUtils.smoothstep(extension, 0, 0.85);
+      // Leave more room to swing towards the scene than the screen edge.
+      const turn = joint.tilt * joint.range + impulses[i]!;
+      angles[i] = turn * free * (turn < 0 ? 0.62 : 1);
     }
     let x = 0,
       y = -top - 2;
@@ -690,9 +734,19 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
 
   function update(time: number, dt: number, reduced: boolean) {
     if (!root.visible) return;
-    movePlaques(dt, reduced);
+    movePlaques(time, dt, reduced);
     icons.spin(time);
     pendant.rotation.z = -angles[3]! * 1.2;
+    // Follow the hanging doll with the same native button in both poses.
+    pendant.updateMatrix();
+    neck
+      .copy(skirt.position)
+      .multiplyScalar(DOLL_SCALE)
+      .add(doll.position)
+      .applyMatrix4(pendant.matrix);
+    const dx = (neck.x - WIDTH / 2) * scale;
+    const dy = -neck.y * scale;
+    trigger.style.transform = `translate(50%, -50%) translate(${dx}px, ${dy}px)`;
   }
   return {
     root,
