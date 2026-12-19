@@ -212,6 +212,7 @@ test('welcome controls follow the persisted reader language', async ({
     toggle.click();
   });
   await expect(page.getByRole('button', { name: 'Rain' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Snow' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to homepage' }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -305,13 +306,23 @@ test('blossom dropdown controls time and weather, supports keyboard and fits por
   await expect.poll(async () => (await capture()).equals(night)).toBe(true);
   const clear = page.getByRole('button', { name: '晴天' });
   const rain = page.getByRole('button', { name: '小雨' });
+  const snow = page.getByRole('button', { name: '下雪' });
   await expect(clear).toHaveAttribute('aria-pressed', 'true');
   await rain.click();
   await expect(rain).toHaveAttribute('aria-pressed', 'true');
   await expect(clear).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(async () => (await capture()).equals(night)).toBe(false);
+  const rainyNight = await capture();
+  await snow.click();
+  await expect(snow).toHaveAttribute('aria-pressed', 'true');
+  await expect(rain).toHaveAttribute('aria-pressed', 'false');
+  await expect
+    .poll(async () => (await capture()).equals(rainyNight))
+    .toBe(false);
   await clear.click();
   await expect(clear).toHaveAttribute('aria-pressed', 'true');
+  await expect(snow).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await capture()).equals(night)).toBe(true);
   await page.setViewportSize({ width: 320, height: 844 });
   for (const controls of await page.locator('.world-controls').all()) {
     const bounds = await controls.boundingBox();

@@ -36,6 +36,7 @@ import {
 } from '../../apps/frontend/app/features/welcome/summit';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
+import { createSnow } from '../../apps/frontend/app/features/welcome/snow';
 import {
   ToonBuilder,
   createRamp,
@@ -284,19 +285,29 @@ test('solar cycle is continuous across midnight and lights the night without day
 
 test('ema, shared cords and white cloth follow daylight without accumulating tint', () => {
   const scene = new THREE.Scene();
+  const chain = new THREE.Group();
+  const blossom = new THREE.MeshToonMaterial({ color: 0xffbfd5 });
+  const petals = new THREE.MeshToonMaterial({ emissive: 0xffdde9 });
   const wood = new THREE.MeshBasicMaterial();
   const cord = new THREE.MeshBasicMaterial({ color: 0xbf2a4f });
   const cloth = new THREE.MeshMatcapMaterial();
   const icon = new THREE.MeshToonMaterial({ emissive: 0xffbbcc });
   const geometry = new THREE.PlaneGeometry();
   scene.add(
+    chain,
+    new THREE.Mesh(geometry, blossom),
+    new THREE.InstancedMesh(geometry, petals, 8),
+  );
+  chain.add(
     new THREE.Mesh(geometry, [wood, cord]),
     new THREE.Mesh(geometry, [cloth, cord, icon]),
   );
-  const setDaylight = createMenuLighting(scene);
+  const setDaylight = createMenuLighting(chain);
   const colors = [wood.color, cord.color, cloth.color, icon.emissive];
   const original = colors.map((c) => c.clone());
   setDaylight(daylightAt(0));
+  assert.equal(blossom.color.getHex(), 0xffbfd5);
+  assert.equal(petals.emissive.getHex(), 0xffdde9);
   assert.ok(cloth.color.r < cloth.color.b && cloth.color.b < 0.6);
   assert.ok(colors.every((color, i) => color.r < original[i]!.r));
   const night = colors.map((c) => c.clone());
@@ -309,7 +320,33 @@ test('ema, shared cords and white cloth follow daylight without accumulating tin
   setDaylight(daylightAt(12));
   assert.deepEqual(colors, original);
   geometry.dispose();
-  for (const material of [wood, cord, cloth, icon]) material.dispose();
+  for (const material of [wood, cord, cloth, icon, blossom, petals])
+    material.dispose();
+});
+
+test('snow covers the summit and valley and disappears when the weather clears', () => {
+  for (const mobile of [true, false]) {
+    const { flakes, update } = createSnow(mobile);
+    const { geometry, material } = flakes;
+    try {
+      assert.equal(flakes.visible, false);
+      geometry.computeBoundingBox();
+      assert.ok(geometry.boundingBox!.min.y < valley.floor);
+      assert.ok(geometry.boundingBox!.max.y > 10);
+      update(2, 0.5, 0, 800);
+      assert.equal(flakes.visible, true);
+      assert.equal(material.uniforms.strength!.value, 0.5);
+      assert.equal(material.uniforms.day!.value, 0);
+      update(3, 1, 1, 720);
+      assert.equal(material.uniforms.time!.value, 3);
+      assert.equal(material.uniforms.height!.value, 720);
+      update(4, 0, 1, 720);
+      assert.equal(flakes.visible, false);
+    } finally {
+      geometry.dispose();
+      material.dispose();
+    }
+  }
 });
 
 test('welcome pixel ratio stays modest so a fullscreen canvas does not shade 4K', () => {

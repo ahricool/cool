@@ -21,12 +21,12 @@ function outdoorLight(state: Daylight, target: THREE.Color) {
 const noon = outdoorLight(daylightAt(12), new THREE.Color());
 const white = new THREE.Color(0xffffff);
 
-export function createMenuLighting(scene: THREE.Scene) {
+export function createMenuLighting(chain: THREE.Object3D) {
   const light = new THREE.Color();
   // Shared cord and bell materials appear on multiple meshes. Always start
   // from their original linear RGB, including the white matcap multiplier.
   const paints = new Map<THREE.Color, THREE.Color>();
-  scene.traverse((object) => {
+  chain.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const materials = Array.isArray(object.material)
       ? object.material
@@ -166,7 +166,8 @@ export function createMenuOverlay(
     scene,
     camera,
     layout,
-    setDaylight: createMenuLighting(scene),
+    // Keep the blossom toggle and its falling petals at their original brightness.
+    setDaylight: createMenuLighting(chain.root),
     setHour: chain.setHour,
     setWeather: chain.setWeather,
     update(time: number, dt: number, reduced: boolean) {

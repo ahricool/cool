@@ -18,8 +18,8 @@ const timeValue = computed(() => {
 let world: WelcomeWorld | undefined;
 let cancelled = false;
 watch(hour, (value) => world?.setHour(value));
-// Each real minute rolls the weather: light rain one time in three. Choosing
-// it from the menu holds that weather for the next minute instead.
+// Keep two thirds of the rolls clear and split the rest between rain and snow.
+// A manual choice holds for one minute.
 const WEATHER_MS = 60 * 1000;
 const weather = ref<Weather>('clear');
 let weatherUntil = 0;
@@ -51,7 +51,8 @@ function tick() {
   lastTick = now;
   if (document.hidden || state.value !== 'ready') return;
   if (now >= weatherUntil) {
-    weather.value = Math.random() < 1 / 3 ? 'rain' : 'clear';
+    const roll = Math.random();
+    weather.value = roll < 1 / 6 ? 'snow' : roll < 1 / 3 ? 'rain' : 'clear';
     weatherUntil = now + WEATHER_MS;
   }
   if (dragging.value) return;
@@ -154,6 +155,12 @@ onBeforeUnmount(() => {
             :aria-label="english ? 'Rain' : '小雨'"
             :aria-pressed="weather === 'rain'"
             @click="selectWeather('rain')"
+          />
+          <button
+            type="button"
+            :aria-label="english ? 'Snow' : '下雪'"
+            :aria-pressed="weather === 'snow'"
+            @click="selectWeather('snow')"
           />
         </div>
         <NuxtLink

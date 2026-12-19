@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Weather } from './world';
 import { palette, ToonBuilder, type SharedUniforms, type Tone } from './toon';
 
 // Local pixels. Each plaque pivots about its upper eyelet.
@@ -405,13 +406,48 @@ function addIcons(
     });
   const rainIcon = rainBuilder.build(shared, ramp, { castShadow: false });
 
+  const snowBuilder = new ToonBuilder();
+  // Six forked arms, with a blue edge against the light wood.
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    const point = (r: number, side: number, z: number): THREE.Vector3Tuple => [
+      r * Math.sin(a) + side * Math.cos(a),
+      r * Math.cos(a) - side * Math.sin(a),
+      z,
+    ];
+    for (const [z, radius, tone] of [
+      [0, 0.034, 'navy'],
+      [0.05, 0.021, 'cloud'],
+    ] as const) {
+      snowBuilder.beam(
+        point(0, 0, z),
+        point(0.235, 0, z),
+        radius,
+        tone,
+        radius,
+        { outline: false },
+      );
+      for (const side of [-1, 1])
+        snowBuilder.beam(
+          point(0.106, 0, z),
+          point(0.174, side * 0.075, z),
+          radius,
+          tone,
+          radius,
+          { outline: false },
+        );
+    }
+  }
+  const snowIcon = snowBuilder.build(shared, ramp, { castShadow: false });
+  const weatherX = { clear: -WIDTH / 3, rain: 0, snow: WIDTH / 3 };
   const selected = new ToonBuilder();
   selected.box(0.41, 0.05, 0.02, 'redDark', 0, 0, 0, { outline: false });
   const marker = selected.build(shared, ramp, { castShadow: false });
   weather!.add(
-    place(clearIcon, -52, center + 2),
-    place(rainIcon, 49, center + 6),
-    place(marker, -52, center - 30),
+    place(clearIcon, weatherX.clear, center + 2, 98),
+    place(rainIcon, weatherX.rain, center + 6, 98),
+    place(snowIcon, weatherX.snow, center + 2, 98),
+    place(marker, weatherX.clear, center - 30),
   );
   const arrow = new ToonBuilder();
   exitArrow(arrow, 0, 0);
@@ -426,8 +462,8 @@ function addIcons(
       thumb.position.x = -26 + (hour / 24) * 104;
       thumb.rotation.z = -(hour / 24) * Math.PI * 2;
     },
-    setWeather(value: 'clear' | 'rain') {
-      marker.position.x = value === 'clear' ? -52 : 52;
+    setWeather(value: Weather) {
+      marker.position.x = weatherX[value];
     },
     spin(time: number) {
       clearIcon.rotation.z = time * 0.25;

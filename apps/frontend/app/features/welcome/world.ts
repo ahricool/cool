@@ -11,6 +11,7 @@ import { createLandscape } from './landscape';
 import { valley } from './layout';
 import { createMenuOverlay } from './menu';
 import { createRain } from './rain';
+import { createSnow } from './snow';
 import type { SparkleModel } from './sparkle-model';
 import { createSparkle } from './sparkle';
 import { createSky } from './sky';
@@ -46,7 +47,7 @@ export function welcomePixelRatio(devicePixelRatio: number, mobile: boolean) {
   return Math.min(devicePixelRatio || 1, mobile ? 1 : 1.25);
 }
 
-export type Weather = 'clear' | 'rain';
+export type Weather = 'clear' | 'rain' | 'snow';
 
 export interface WelcomeWorld {
   dispose(): void;
@@ -161,6 +162,7 @@ export function mountWelcomeWorld(
     landscape: ReturnType<typeof createLandscape>,
     sparkle: ReturnType<typeof createSparkle>,
     rain: ReturnType<typeof createRain>,
+    snow: ReturnType<typeof createSnow>,
     model: SparkleModel | undefined,
     menu: ReturnType<typeof createMenuOverlay> | undefined;
   const glowing: THREE.MeshToonMaterial[] = [];
@@ -170,10 +172,22 @@ export function mountWelcomeWorld(
     bloomStrength = 0;
   let time = 0,
     hourNow = 10.5,
-    // Eased towards the target over a few seconds so rain rolls in and out.
     wet = 0,
-    wetTarget = 0;
+    snowfall = 0;
+  let weatherTarget: Weather = 'clear';
+  function fade(value: number, target: boolean, dt: number) {
+    const end = target ? 1 : 0;
+    return reducedMotion.matches || Math.abs(end - value) < 0.005
+      ? end
+      : THREE.MathUtils.lerp(value, end, Math.min(1, dt * 0.6));
+  }
   function animate(dt: number) {
+    // Crossfade the particles without clearing the sky between rain and snow.
+    const previousCloud = wet + snowfall;
+    wet = fade(wet, weatherTarget === 'rain', dt);
+    snowfall = fade(snowfall, weatherTarget === 'snow', dt);
+    if (previousCloud !== wet + snowfall) applyLight();
+
     const state = daylight.state;
     shared.time.value = time;
     shared.ink.value = state.ink;
@@ -198,14 +212,9 @@ export function mountWelcomeWorld(
     landscape.setLamps(state.lampIntensity * flame);
     sparkle.update(dt, time, state);
     refreshSparkleShadow();
-    if (wet !== wetTarget) {
-      wet =
-        reducedMotion.matches || Math.abs(wetTarget - wet) < 0.005
-          ? wetTarget
-          : wet + (wetTarget - wet) * Math.min(1, dt * 0.6);
-      applyLight();
-    }
+    rain.setWet(wet);
     rain.update(time);
+    snow.update(time, snowfall, state.day, renderer.domElement.height);
     menu?.update(time, dt, reducedMotion.matches);
   }
   // The sun's shadow map is otherwise static; redraw it as Sparkle walks or
@@ -444,9 +453,9 @@ export function mountWelcomeWorld(
   }
   function applyLight() {
     const hour = hourNow;
-    daylight.setHour(hour, wet);
-    rain.setWet(wet);
-    sky.setWeather(wet);
+    const cloud = Math.min(1, wet + snowfall);
+    daylight.setHour(hour, cloud);
+    sky.setWeather(cloud);
     sky.setDaylight(daylight.state);
     menu?.setDaylight(daylight.state);
     bloomStrength = welcomeBloom(daylight.state.lampIntensity, mobile);
@@ -459,6 +468,7 @@ export function mountWelcomeWorld(
     landscape = createLandscape(shared, ramp, mobile);
     sparkle = createSparkle(mobile);
     rain = createRain(mobile);
+    snow = createSnow(mobile);
     const garden = createWelcomeGarden(shared, ramp);
     ground = [...garden.children, ...landscape.peak.children].filter(
       (object): object is THREE.Mesh =>
@@ -472,6 +482,7 @@ export function mountWelcomeWorld(
       life.root,
       sparkle.root,
       rain.root,
+      snow.flakes,
     );
     if (menuControls) menu = createMenuOverlay(host, menuControls, ramp);
     scene.traverse((object) => {
@@ -524,7 +535,7 @@ export function mountWelcomeWorld(
       },
       setWeather(weather: Weather) {
         if (disposed || lost) return;
-        wetTarget = weather === 'rain' ? 1 : 0;
+        weatherTarget = weather;
         menu?.setWeather(weather);
         requestRender();
       },
