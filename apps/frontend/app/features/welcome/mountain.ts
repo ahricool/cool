@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { dressLedge, type LedgeLife } from './ledge';
 import { addRock } from './rock';
 import { valley } from './layout';
 import { middlePool, plungePool, poolRadius } from './stream';
@@ -117,14 +118,14 @@ function escarpment(b: ToonBuilder) {
 
 // Stagger the exposed beds along each spur. Neighbouring shoulders break
 // at different heights, keeping the saddle open between the two summits.
-function rockBeds(b: ToonBuilder) {
+function rockBeds(b: ToonBuilder, life: LedgeLife) {
   // X Y Z, half span, depth, drop, facing, rise along the ledge, planting.
-  // Use the same planting codes as the upper spurs in peaks().
+  // Same planting codes as peaks(), plus turf for open grassy shelves.
   const beds = [
     // South face. A short lip below the pine widens into a sloping ridge.
     [0.51, -8.8, 8.44, 3.2, 1.84, 5.6, 0.08, 0.32, 0],
     [3.93, -12.04, 10.54, 3.56, 2.26, 4.85, 0.28, -0.25, 2],
-    [4.21, -14.87, 11.39, 4.07, 2.72, 5.7, 0.31, -0.43, 0],
+    [4.21, -14.87, 11.39, 4.07, 2.72, 5.7, 0.31, -0.43, 'turf'],
     [5.25, -17.55, 12.01, 3.61, 2.54, 3.85, 0.24, -0.59, 0],
     [5.43, -19.62, 12.55, 4.61, 3.1, 7.55, 0.46, -0.61, 1],
     [6.48, -23.34, 13.09, 5.13, 3.03, 7.68, 0.32, -0.45, 0],
@@ -132,7 +133,7 @@ function rockBeds(b: ToonBuilder) {
     // Set back the western ends of the ledges for the two waterfall drops.
     [-3.85, -11.37, 9.12, 2.73, 1.85, 6.74, -0.28, 0.51, 0],
     [-2.14, -15.78, 11.44, 3.72, 2.07, 4.48, -0.24, -0.51, 'pink'],
-    [-1.84, -18.42, 12.18, 4.06, 2.5, 9.46, -0.16, -0.59, 0],
+    [-1.84, -18.42, 12.18, 4.06, 2.5, 9.46, -0.16, -0.59, 'turf'],
     [-2.58, -22.84, 15.41, 2.96, 2.13, 9.55, -0.19, 0.56, 2],
     [0.39, -25.32, 14.66, 4.88, 2.93, 6.7, 0.11, 0.48, 1],
     [-1.23, -28.21, 16.31, 4.13, 2.49, 5.5, -0.23, 0.38, 0],
@@ -140,7 +141,7 @@ function rockBeds(b: ToonBuilder) {
     [-11.82, -12.86, 1.51, 3.88, 2.32, 5.39, -1.32, -0.38, 0],
     [-11.95, -16.27, -0.98, 4.83, 2.72, 8.38, -1.74, 0.71, 1],
     [-12.01, -19.55, 5.19, 3.48, 2.21, 6.74, -1.17, -0.48, 0],
-    [-13.39, -23.52, 4.22, 4.86, 3.15, 4.51, -1.31, -0.46, 0],
+    [-13.39, -23.52, 4.22, 4.86, 3.15, 4.51, -1.31, -0.46, 'turf'],
     [-14.38, -26.21, 4.45, 4.62, 3.42, 7.72, -1.23, -0.64, 1],
     [-13.97, -22.11, -3.28, 4.79, 2.91, 5.06, -1.67, 0.37, 0],
     [-15.16, -25.76, -3.38, 4.23, 3.17, 8.55, -1.83, 0.67, 0],
@@ -150,7 +151,7 @@ function rockBeds(b: ToonBuilder) {
     [-7.45, -15.83, -10.24, 4.62, 2.86, 5.41, 3.89, -0.35, 2],
     [-8.85, -19.87, -10.5, 4.37, 3.36, 7.21, 3.84, -0.63, 1],
     [-9.71, -24.63, -11.74, 5.33, 3.58, 9.7, 3.68, -0.21, 0],
-    [0.77, -17.82, -10.86, 4.82, 2.81, 7.24, 3.03, 0.79, 0],
+    [0.77, -17.82, -10.86, 4.82, 2.81, 7.24, 3.03, 0.79, 'turf'],
     [1.59, -22.18, -12.19, 5.62, 3.18, 4.55, 2.91, 0.66, 0],
     [0.26, -25.28, -13.18, 6.11, 3.75, 9.42, 3.18, 0.42, 1],
     [8.73, -12.87, -6.47, 3.56, 2.41, 6.61, 2.31, 0.59, 0],
@@ -158,13 +159,13 @@ function rockBeds(b: ToonBuilder) {
     [9.79, -20.77, -9.36, 4.91, 3.16, 7.21, 2.46, 0.61, 1],
     [10.22, -25.19, -10.52, 5.28, 3.59, 8.92, 2.56, 0.42, 0],
     // The shaded cleft opens above a low saddle.
-    [10.87, -15.28, 3.51, 4.41, 2.48, 7.27, 1.17, -0.61, 0],
+    [10.87, -15.28, 3.51, 4.41, 2.48, 7.27, 1.17, -0.61, 'turf'],
     [11.85, -20.21, 4.56, 4.87, 2.79, 6.77, 1.28, -0.3, 0],
     [12.91, -24.56, 5.12, 5.12, 3.57, 9.07, 1.08, 0.29, 1],
     // Offset, shorter runs around the smaller summit.
     [21.27, -10.22, -2.42, 2.71, 2.14, 5.47, -0.16, 0.28, 0],
     [21.98, -12.84, 0.02, 3.12, 2.04, 5.92, 0.14, 0.52, 1],
-    [22.74, -15.36, 0.77, 3.28, 2.18, 3.94, 0.18, 0.41, 0],
+    [22.74, -15.36, 0.77, 3.28, 2.18, 3.94, 0.18, 0.41, 'turf'],
     [23.21, -17.26, 0.85, 3.06, 2.18, 6.66, 0.39, 0.49, 0],
     [21.47, -20.56, 3.47, 4.23, 2.72, 5.97, 0.32, -0.47, 2],
     [21.25, -24.38, 4.45, 5.6, 3.04, 8.26, -0.16, -0.72, 1],
@@ -195,7 +196,8 @@ function rockBeds(b: ToonBuilder) {
       },
       random() < 0.51 ? 'strata' : 'granite',
     );
-    if (tree) {
+    dressLedge(b, life, cap, facing, tree === 0);
+    if (tree && tree !== 'turf') {
       const outer = cap.reduce((a, b) =>
         (a.x - b.x) * s + (a.z - b.z) * c > 0 ? a : b,
       );
@@ -316,7 +318,7 @@ function buttress(b: ToonBuilder) {
   );
 }
 
-function peaks(b: ToonBuilder) {
+function peaks(b: ToonBuilder, life: LedgeLife) {
   // [crest X, height, Z, half widths, horizontal shift at foot, planting].
   // Planting: 0 bare, 1 shrubs, 2 pine, or a cherry blossom colour.
   // Keep the summit footprint intact. Short lateral shifts and staggered
@@ -420,6 +422,7 @@ function peaks(b: ToonBuilder) {
         );
       }
       if (!grass) continue;
+      dressLedge(b, life, cap, dir, false);
       const size = Math.min(span, reach);
       // Plant towards an actual corner of the sloping ledge, keeping the
       // trunk at the crown and the shrubs rooted in the same plane.
@@ -520,8 +523,9 @@ function foothills(b: ToonBuilder) {
 export function buildMountain(b: ToonBuilder) {
   foothills(b);
   escarpment(b);
-  peaks(b);
-  rockBeds(b);
+  const ledges: LedgeLife = { grass: [], fireflies: [] };
+  peaks(b, ledges);
+  rockBeds(b, ledges);
   buttress(b);
   const random = seeded(720);
   const rimBrush = seeded(724);
@@ -666,4 +670,5 @@ export function buildMountain(b: ToonBuilder) {
         { outline: false },
       );
   }
+  return ledges;
 }

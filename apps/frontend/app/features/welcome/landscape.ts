@@ -230,7 +230,7 @@ export function createLandscape(
   farLawn.name = 'meadow-far';
   const pools = lanternPools();
   const b = new ToonBuilder();
-  buildMountain(b);
+  const ledges = buildMountain(b);
   const water = createWaterfall(b, shared, ramp);
   const peak = b.build(shared, ramp);
   const cliffs = cliffLighting();
@@ -329,6 +329,7 @@ export function createLandscape(
   return {
     root,
     peak,
+    ledges,
     setDaylight(state: Daylight) {
       cliffs.update(state);
       haze.value.copy(state.skyMist).lerp(state.skyTop, 0.52);

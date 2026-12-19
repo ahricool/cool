@@ -34,6 +34,10 @@ import {
   summitRocks,
   summitTrees,
 } from '../../apps/frontend/app/features/welcome/summit';
+import {
+  dressLedge,
+  type LedgeLife,
+} from '../../apps/frontend/app/features/welcome/ledge';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
 import { createSnow } from '../../apps/frontend/app/features/welcome/snow';
@@ -518,6 +522,38 @@ test('a rock bed keeps its broad planting surface with or without turf', () => {
     return sum + new THREE.Triangle(centre, point, next).getArea();
   }, 0);
   assert.ok(area > bed.width * bed.depth);
+});
+
+test('grass and fireflies follow sloping ledges on the west face', () => {
+  const builder = new ToonBuilder();
+  const life: LedgeLife = { grass: [], fireflies: [] };
+  const height = (x: number, z: number) => -14 + 0.2 * x - 0.1 * z;
+  const corner = (x: number, z: number) =>
+    new THREE.Vector3(x, height(x, z), z);
+  // Fireflies settle on a subset of the shelves.
+  for (const z of [-9, -4, 1, 6]) {
+    const cap = [
+      corner(-13, z),
+      corner(-13, z + 4),
+      corner(-8, z + 4),
+      corner(-8, z),
+    ];
+    dressLedge(builder, life, cap, -Math.PI / 2, z < 0);
+  }
+  const ledge = builder.build(createSharedUniforms());
+  try {
+    assert.ok(life.grass.length && life.fireflies.length);
+    for (const { x, y, z } of life.grass) {
+      assert.ok(x > -13 && x < -8 && z > -9 && z < 10 && (z + 9) % 5 < 4);
+      assert.ok(Math.abs(y - height(x, z)) < 1e-6);
+    }
+    for (const { x, y, z } of life.fireflies) {
+      const clearance = y - height(x, z);
+      assert.ok(clearance > 0.25 && clearance < 1.5);
+    }
+  } finally {
+    release(ledge);
+  }
 });
 
 test('rounded cliff edges meet the flat faces and turf without gaps or flipped triangles', () => {

@@ -464,8 +464,8 @@ export function mountWelcomeWorld(
   }
   try {
     sky = createSky(shared, ramp, mobile);
-    life = createGardenLife(shared, ramp, mobile);
     landscape = createLandscape(shared, ramp, mobile);
+    life = createGardenLife(shared, ramp, mobile, landscape.ledges);
     sparkle = createSparkle(mobile);
     rain = createRain(mobile);
     snow = createSnow(mobile);

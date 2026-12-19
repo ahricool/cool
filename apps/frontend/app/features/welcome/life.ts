@@ -1,3 +1,4 @@
+import type { LedgeLife } from './ledge';
 import { onSummit } from './summit';
 import * as THREE from 'three';
 import { cherryPetalStart } from './cherry';
@@ -212,6 +213,7 @@ function buildGrass(
   shared: SharedUniforms,
   ramp: THREE.Texture,
   count: number,
+  ledges: THREE.Vector3[],
 ) {
   const blades: THREE.BufferGeometry[] = [];
   for (let k = 0; k < 3; k++) {
@@ -261,7 +263,11 @@ function buildGrass(
     );
   };
   material.customProgramCacheKey = () => 'welcome-grass';
-  const grass = new THREE.InstancedMesh(geometry, material, count);
+  const grass = new THREE.InstancedMesh(
+    geometry,
+    material,
+    count + ledges.length,
+  );
   grass.name = 'grass';
   // Double-sided tufts sampling a PCF map is fill-rate with almost no silhouette.
   const random = seeded(99);
@@ -274,15 +280,7 @@ function buildGrass(
   ];
   const color = new THREE.Color();
   let placed = 0;
-  for (let attempt = 0; placed < count && attempt < count * 20; attempt++) {
-    const x = random() * 22 - 12,
-      z = (random() - 0.5) * 17;
-    if (!isLawn(x, z)) continue;
-    const onMound = Math.hypot(x - mound.x, z - mound.z) < 1.5;
-    const y = onMound
-      ? mound.top * (1 - Math.hypot(x - mound.x, z - mound.z) / 1.75) * 0.95
-      : groundAt(x, z);
-    const s = 0.7 + random() * 0.7;
+  function place(x: number, y: number, z: number, s: number) {
     dummy.position.set(x, y, z);
     dummy.rotation.set(0, random() * Math.PI, 0);
     dummy.scale.set(s, s * (0.8 + random() * 0.5), s);
@@ -294,6 +292,19 @@ function buildGrass(
     );
     placed++;
   }
+  for (let attempt = 0; placed < count && attempt < count * 20; attempt++) {
+    const x = random() * 22 - 12,
+      z = (random() - 0.5) * 17;
+    if (!isLawn(x, z)) continue;
+    const onMound = Math.hypot(x - mound.x, z - mound.z) < 1.5;
+    const y = onMound
+      ? mound.top * (1 - Math.hypot(x - mound.x, z - mound.z) / 1.75) * 0.95
+      : groundAt(x, z);
+    const s = 0.7 + random() * 0.7;
+    place(x, y, z, s);
+  }
+  // Taller tufts stay legible against the cliff from across the valley.
+  for (const p of ledges) place(p.x, p.y - 0.015, p.z, 1.25 + random() * 1.1);
   grass.count = placed;
   return grass;
 }
@@ -414,14 +425,19 @@ function buildMotes(shared: SharedUniforms, count: number) {
 }
 
 /**
- * A few fireflies over the court at night: each wanders slowly near the
+ * Fireflies over the court and mountain ledges at night: each wanders slowly near the
  * ground and flashes yellow-green every few seconds, a soft glow between.
  */
-function buildFireflies(shared: SharedUniforms, count: number) {
+function buildFireflies(
+  shared: SharedUniforms,
+  courtCount: number,
+  ledges: THREE.Vector3[],
+) {
+  const count = courtCount + ledges.length;
   const random = seeded(77);
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < courtCount; i++) {
     // Over open ground, never inside a building or tree, and low above it.
     let x: number, z: number;
     do {
@@ -433,6 +449,10 @@ function buildFireflies(shared: SharedUniforms, count: number) {
     positions[i * 3 + 2] = z;
     seeds[i] = random() * 100;
   }
+  ledges.forEach((p, i) => {
+    p.toArray(positions, (courtCount + i) * 3);
+    seeds[courtCount + i] = random() * 100;
+  });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('seed', new THREE.BufferAttribute(seeds, 1));
@@ -492,16 +512,17 @@ export function createGardenLife(
   shared: SharedUniforms,
   ramp: THREE.Texture,
   mobile: boolean,
+  ledges: LedgeLife,
 ) {
   const root = new THREE.Group();
   root.name = 'welcome-life';
   const falling = buildPetals(mobile ? 36 : 72);
   const { motes, uniforms } = buildMotes(shared, mobile ? 26 : 48);
-  const night = buildFireflies(shared, mobile ? 6 : 10);
+  const night = buildFireflies(shared, mobile ? 6 : 10, ledges.fireflies);
   const basin = createBasinWater(shared, ramp);
   root.add(
     buildDangling(shared, ramp),
-    buildGrass(shared, ramp, mobile ? 260 : 520),
+    buildGrass(shared, ramp, mobile ? 260 : 520, ledges.grass),
     falling.petals,
     motes,
     night.fireflies,
