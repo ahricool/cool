@@ -527,7 +527,7 @@ function foothills(b: ToonBuilder) {
     // Resume the original planting sequence after the former poolside
     // cherry so the remaining pines and shrubs stay in place.
     if (i === 24) random = seeded(201303688);
-    else if (i % 4 === 0 && z < 22) pine(b, x, y - 0.2, z, 1.55 * s);
+    else if (i % 8 === 0 && z < 22) pine(b, x, y - 0.2, z, 1.55 * s);
     for (let k = 0; k < 7; k++) {
       const px = x + Math.cos(k * 2.4) * s * random() * 1.56,
         pz = z + Math.sin(k * 2.4) * s * random() * 1.36;
@@ -645,7 +645,9 @@ export function buildMountain(b: ToonBuilder) {
     [26.3, 2.7, 1.15],
   ] as const)
     thicket(b, brush, x, height(x, z), z, size, brush() * 0.7);
-  // A mix of tall and low silhouettes at the rim of the ravine.
+  // Thin the outer forest more heavily without moving any surviving trees.
+  const keepTree = seeded(743);
+  const trunks: [number, number][] = [];
   for (let i = 0; i < 720; i++) {
     const angle = random() * Math.PI * 2;
     const d = 22 + random() * 31;
@@ -655,8 +657,16 @@ export function buildMountain(b: ToonBuilder) {
       Math.hypot(x - plungePool.x, z - plungePool.z) < plungePool.r + 5;
     if (Math.hypot((x - 8) * 0.73, (z - 6) * 0.94) < (nearPool ? 21 : 15))
       continue;
-    const y = Math.max(valley.bottom, height(x, z)) - 0.14;
     const s = (0.55 + random() * 1.43) * (nearPool ? 0.43 : z > 15 ? 0.76 : 1);
+    const distance = THREE.MathUtils.smoothstep(d, 27, 46);
+    const density = 0.7 - 0.4 * distance;
+    if (keepTree() >= density) continue;
+    // Leave wider clearings toward the misty edge of the valley.
+    const spacing = THREE.MathUtils.lerp(2.5, 5, distance);
+    if (trunks.some(([tx, tz]) => (x - tx) ** 2 + (z - tz) ** 2 < spacing ** 2))
+      continue;
+    trunks.push([x, z]);
+    const y = Math.max(valley.bottom, height(x, z)) - 0.14;
     b.cylinder(0.18 * s, 0.1 * s, s, 'bark', x, y + s * 0.45, z, 5, {
       outline: false,
     });

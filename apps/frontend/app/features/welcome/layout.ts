@@ -15,9 +15,9 @@ export const office = {
   width: 2.05,
   depth: 2.9,
 };
-export const mound = { x: -4.65, z: -4.45, top: 0.95 };
+export const mound = { x: -5.35, z: -4.45, top: 0.95 };
 export const sakuraTrees = [
-  { x: -4.55, z: -4.4, y: mound.top, scale: 1.9 },
+  { x: mound.x + 0.1, z: mound.z + 0.05, y: mound.top, scale: 1.9 },
   { x: 4.95, z: 4.65, y: 0, scale: 0.78 },
 ];
 

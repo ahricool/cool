@@ -3,6 +3,7 @@ import { palette, ToonBuilder, type SharedUniforms, type Tone } from './toon';
 
 // Local pixels. Each plaque pivots about its upper eyelet.
 const CORD_RED = 0xbf2a4f; // Sampled from Sparkle's clothing texture.
+const CORD_WIDTH = 8;
 const WIDTH = 214;
 const HEIGHT = 128;
 const EYE = 14;
@@ -217,12 +218,27 @@ function createSunDoll(
   // A separate neck pivot lets the cloth trail the head.
   const skirt = new THREE.Mesh(cloth.translate(0, -16, 0), fabric);
   skirt.position.y = -54;
+  // A single strand wraps behind the neck and crosses at the front.
+  const thread = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-4, -10, 10.8),
+    new THREE.Vector3(-2.5, -6, 9),
+    new THREE.Vector3(1.6, -2.5, 9.5),
+    new THREE.Vector3(0, -1.6, 7.1),
+    new THREE.Vector3(-5, -1.8, 5),
+    new THREE.Vector3(-7.1, -1.8, 0),
+    new THREE.Vector3(0, -1.8, -7.1),
+    new THREE.Vector3(7.1, -1.8, 0),
+    new THREE.Vector3(5, -1.8, 5),
+    new THREE.Vector3(-1.5, -2.1, 7.8),
+    new THREE.Vector3(0, -4.5, 10.6),
+    new THREE.Vector3(3, -6, 9.5),
+    new THREE.Vector3(4.5, -8, 10),
+  ]);
+  // The hanging cord is outside the scaled doll. Match its world-space diameter.
   const neckCord = new THREE.Mesh(
-    new THREE.TorusGeometry(7.1, 1.35, 8, 32),
+    new THREE.TubeGeometry(thread, 64, CORD_WIDTH / (2 * DOLL_SCALE), 12),
     cordMaterial,
   );
-  neckCord.rotation.x = Math.PI / 2;
-  neckCord.position.y = -1.8;
   skirt.add(neckCord);
   const flat = { outline: false };
   for (const side of [-1, 1]) {
@@ -260,7 +276,6 @@ function createBell() {
     mesh.position.set(x, y, z);
     bell.add(mesh);
   }
-  bead(0, -6, 8, 3.5, 8, CORD_RED);
   bead(0, -9, 9, 5, 2, palette.gold);
   bead(0, -22, 10, 14, 14, 0x793821);
   bead(0, -22, 12, 12.5, 12.5, 0xe59636);
@@ -472,7 +487,7 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
   const boards = plaques();
   const icons = addIcons(boards, shared, ramp);
   const string = new THREE.Mesh(
-    new THREE.PlaneGeometry(8, 1),
+    new THREE.PlaneGeometry(CORD_WIDTH, 1),
     new THREE.MeshBasicMaterial({ color: CORD_RED }),
   );
   const cords = boards.map(() => string.clone());
@@ -480,11 +495,11 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
   const pendant = new THREE.Group();
   const { doll, skirt } = createSunDoll(shared, ramp, string.material);
   pendant.add(string, doll);
-  // The pair hangs from the top knot, just above the first plaque.
+  // The bells sit directly on the top edge of the first plaque.
   const left = createBell();
   const right = left.clone();
-  left.position.set(-4, 51, 5);
-  right.position.set(4, 51, 5);
+  left.position.set(-1.5, 37.5, 5);
+  right.position.set(1.5, 37.5, 5);
   left.scale.setScalar(1.74);
   right.scale.setScalar(1.6);
   boards[0]!.add(left, right);
@@ -632,8 +647,8 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
       nextY = y + (PITCH - FOOT) * Math.cos(joint);
     }
     const lag = angles[1]! - angles[0]!;
-    left.rotation.z = -0.73 - lag;
-    right.rotation.z = 0.77 - lag;
+    left.rotation.z = -0.65 - lag;
+    right.rotation.z = 0.69 - lag;
     pendant.position.set(x, -y, 3);
   }
 
