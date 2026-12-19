@@ -16,15 +16,15 @@ export default defineNuxtConfig({
   vite: { css: { postcss: { plugins: [surfaceStyles()] } } },
   hooks: {
     'build:manifest'(manifest) {
-      // The owning layouts load this stylesheet with their chunks.
+      // All routes share one SPA document. Keep entry modulepreloads, but
+      // defer other layouts and page chunks until their routes are visited.
       for (const resource of Object.values(manifest)) {
-        if (/^bubble-candy\.[^.]+\.css$/.test(resource.file)) {
-          resource.prefetch = false;
-        }
+        resource.prefetch = false;
       }
     },
   },
   nitro: {
+    compressPublicAssets: { gzip: true, brotli: false },
     prerender: { routes: ['/'], crawlLinks: false },
     devProxy: {
       '/api/': { target: 'http://127.0.0.1:3000/api/', changeOrigin: true },
