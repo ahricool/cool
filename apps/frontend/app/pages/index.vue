@@ -236,7 +236,7 @@ html[data-surface='welcome'] body {
   min-height: 1px;
   /* Reserve 22px below the chain for the landing bounce on short screens. */
   height: min(
-    343px,
+    383px,
     100dvh - 2 * var(--inset) - 77px - env(safe-area-inset-top) -
       env(safe-area-inset-bottom)
   );

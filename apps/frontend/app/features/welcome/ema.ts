@@ -8,8 +8,13 @@ const HEIGHT = 128;
 const EYE = 14;
 const FOOT = HEIGHT - EYE - 10;
 const PITCH = HEIGHT + 16;
-const DOLL_DROP = HEIGHT;
-const LENGTH = 2 * PITCH + EYE + FOOT + DOLL_DROP + 92;
+const DOLL_SCALE = 2;
+const HEAD_CENTER = 37;
+const HEAD_RADIUS = 19;
+const HEAD_TOP = HEAD_CENTER - HEAD_RADIUS;
+const CORD_LENGTH = HEIGHT + HEAD_TOP;
+// From the first roof to the last eyelet, plus the folded cloth and head.
+const SOLID_LENGTH = 2 * PITCH + EYE + FOOT + (92 - HEAD_TOP) * DOLL_SCALE;
 
 function paint(
   width: number,
@@ -171,6 +176,23 @@ function plaques() {
 /** Teru teru bozu, hanging from the last eyelet by the crown of its head. */
 function createSunDoll(shared: SharedUniforms, ramp: THREE.Texture) {
   const b = new ToonBuilder();
+  // Neutral highlights and soft grey folds, independent of the warm wood light.
+  const fabric = new THREE.MeshMatcapMaterial({
+    matcap: paint(64, 64, (ctx) => {
+      const light = ctx.createRadialGradient(22, 18, 0, 22, 18, 49);
+      light.addColorStop(0.53, '#ffffff');
+      light.addColorStop(0.72, '#f5f5f5');
+      light.addColorStop(0.78, '#dedede');
+      light.addColorStop(1, '#cecece');
+      ctx.fillStyle = light;
+      ctx.fillRect(0, 0, 64, 64);
+    }),
+  });
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(HEAD_RADIUS, 28, 18),
+    fabric,
+  );
+  head.position.y = -HEAD_CENTER;
   // The pleats flare below the neck, lifting the hem between the folds.
   const cloth = new THREE.CylinderGeometry(6, 22, 32, 48, 5);
   const vertices = cloth.getAttribute('position');
@@ -185,10 +207,8 @@ function createSunDoll(shared: SharedUniforms, ramp: THREE.Texture) {
   }
   cloth.computeVertexNormals();
   // A separate neck pivot lets the cloth trail the head.
-  b.part(cloth, 'white', 0, -16, 0);
-  const skirt = b.build(shared, ramp, { castShadow: false });
+  const skirt = new THREE.Mesh(cloth.translate(0, -16, 0), fabric);
   skirt.position.y = -54;
-  b.part(new THREE.SphereGeometry(19, 28, 18), 'white', 0, -37, 0);
   const flat = { outline: false };
   for (const side of [-1, 1]) {
     b.ball(2.15, 'roofEdge', side * 7, -36, 18, [1, 1.35, 0.6], flat);
@@ -207,7 +227,8 @@ function createSunDoll(shared: SharedUniforms, ramp: THREE.Texture) {
   b.part(new THREE.TubeGeometry(smile, 10, 1.15, 6), 'roofEdge', 0, 0, 0, flat);
   b.ball(3.7, 'redDark', 0, -56, 13, [1, 1, 0.75], flat);
   const doll = b.build(shared, ramp, { castShadow: false });
-  doll.add(skirt);
+  doll.add(head, skirt);
+  doll.scale.setScalar(DOLL_SCALE);
   return { doll, skirt };
 }
 
@@ -446,10 +467,6 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
   // The long cord pivots at the lowest eyelet.
   const pendant = new THREE.Group();
   const { doll, skirt } = createSunDoll(shared, ramp);
-  doll.position.y = -DOLL_DROP;
-  const stringLength = DOLL_DROP + 21;
-  string.scale.y = stringLength;
-  string.position.set(0, -stringLength / 2, -1);
   pendant.add(string, doll);
   // The pair hangs from the top knot, just above the first plaque.
   const left = createBell();
@@ -463,6 +480,7 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
 
   let rows: HTMLElement[] = [];
   let scale = 1,
+    chainLength = 0,
     top = 0,
     elapsed = 0,
     offset = 0,
@@ -513,7 +531,17 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
     // Only the meshes remain during retraction. The hit areas go away immediately.
     if (!panel) return;
     const rect = panel.getBoundingClientRect();
-    scale = Math.min(1, rect.width / WIDTH, rect.height / LENGTH);
+    // Shorten the string first on landscape phones to preserve the hit areas.
+    scale = Math.min(
+      1,
+      rect.width / WIDTH,
+      rect.height / (SOLID_LENGTH + HEIGHT / 2),
+    );
+    const cord = Math.min(CORD_LENGTH, rect.height / scale - SOLID_LENGTH);
+    chainLength = SOLID_LENGTH + cord;
+    doll.position.y = HEAD_TOP * DOLL_SCALE - cord;
+    string.scale.y = cord + 3;
+    string.position.set(0, -string.scale.y / 2, -1);
     top = (rect.top - origin.top) / scale;
     const x = rect.right - origin.left - (WIDTH * scale) / 2;
     root.position.set(x / unit, -(rect.top - origin.top) / unit, 1);
@@ -523,7 +551,7 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
       row.style.height = HEIGHT + 'px';
       row.style.transformOrigin = `50% ${EYE}px`;
     }
-    if (!root.visible) startOffset = -(top + LENGTH);
+    if (!root.visible) startOffset = -(top + chainLength);
     root.visible = true;
   }
 
@@ -556,7 +584,7 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
       ? 0
       : open
         ? drop(elapsed, startOffset)
-        : retract(elapsed, startOffset, top + LENGTH);
+        : retract(elapsed, startOffset, top + chainLength);
     drift(dt, reduced);
     // Superimpose the short entrance or exit impulse on the breeze.
     for (let i = 0; i < angles.length; i++) {
