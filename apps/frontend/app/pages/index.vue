@@ -18,8 +18,7 @@ const timeValue = computed(() => {
 let world: WelcomeWorld | undefined;
 let cancelled = false;
 watch(hour, (value) => world?.setHour(value));
-// Keep two thirds of the rolls clear and split the rest between rain and snow.
-// A manual choice holds for one minute.
+// A manual choice restarts the countdown to the next weather roll.
 const WEATHER_MS = 60 * 1000;
 const weather = ref<Weather>('clear');
 let weatherUntil = 0;
@@ -52,7 +51,7 @@ function tick() {
   if (document.hidden || state.value !== 'ready') return;
   if (now >= weatherUntil) {
     const roll = Math.random();
-    weather.value = roll < 1 / 6 ? 'snow' : roll < 1 / 3 ? 'rain' : 'clear';
+    weather.value = roll < 0.25 ? 'snow' : roll < 0.5 ? 'rain' : 'clear';
     weatherUntil = now + WEATHER_MS;
   }
   if (dragging.value) return;
