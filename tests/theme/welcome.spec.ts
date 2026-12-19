@@ -3,6 +3,7 @@ import { themeFixture } from './fixture';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { env } from 'node:process';
+import { gunzipSync } from 'node:zlib';
 
 // Nuxt uses hashed-only production chunk names; find the actual scene module.
 const assets = resolve(
@@ -18,6 +19,19 @@ const worldChunk = readdirSync(assets).find(
 );
 if (!worldChunk)
   throw new Error('Build the welcome scene before running browser tests');
+
+test('production entry skips route prefetch and ships matching gzip assets', () => {
+  const entry = resolve(assets, '../index.html');
+  const html = readFileSync(entry, 'utf8');
+  expect(html).not.toMatch(/<link\b[^>]*\brel=["']prefetch["']/i);
+  expect(html).toMatch(/<link\b[^>]*\brel=["']modulepreload["']/i);
+  for (const file of [entry, resolve(assets, worldChunk)]) {
+    const original = readFileSync(file);
+    const compressed = readFileSync(file + '.gz');
+    expect(compressed.length).toBeLessThan(original.length);
+    expect(gunzipSync(compressed).equals(original)).toBe(true);
+  }
+});
 
 // While the scene chunk is still loading, the menu is unavailable. Exercise
 // client-side navigation without waiting for that chunk or reloading the page.
