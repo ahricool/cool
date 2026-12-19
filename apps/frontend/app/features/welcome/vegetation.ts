@@ -16,9 +16,11 @@ export function cedar(
     [0.42, 0.75, 2.7],
     [0.24, 0.6, 3.12],
   ] as const;
-  tiers.forEach(([r, h, at], i) =>
+  const shoot = pineShoot();
+  const foliage = seeded(1 + Math.abs(Math.round(x * 12973 + z * 5737)));
+  tiers.forEach(([r, h, at], i) => {
     b.cylinder(
-      r * s,
+      r * s * 0.68,
       0.0,
       h * s,
       i % 2 ? 'pineLight' : 'pine',
@@ -27,8 +29,27 @@ export function cedar(
       z,
       9,
       { rotation: [0, i * 0.5, 0] },
-    ),
-  );
+    );
+    // Dense fringes overlap the gaps between the cedar's tapered tiers.
+    for (let j = 0; j < 82; j++) {
+      const a = j * 2.4 + i;
+      const t = 0.9 * (1 - Math.sqrt(foliage()));
+      const reach = r * (1 - t) * 0.75 * s;
+      const size = r * (0.3 + foliage() * 0.16) * (1 - 0.48 * t) * s;
+      b.part(
+        shoot,
+        foliage() < 0.22 + t * 0.55 ? 'pineLight' : 'pine',
+        x + Math.cos(a) * reach,
+        y + (at + (t - 0.5) * h) * s,
+        z + Math.sin(a) * reach,
+        {
+          rotation: [0, -a, -0.21 - foliage() * 0.63],
+          scale: [size, size * 1.22, size],
+          outline: false,
+        },
+      );
+    }
+  });
 }
 
 // One upturned shoot. Needles fan out from the wood and narrow to a point.
@@ -74,9 +95,9 @@ export function pine(
     b.beam(bend, top, 0.12, 'bark', 0.08, {}, 8);
     // Long horizontal limbs, a shorter back branch and a raised leader.
     for (const [px, py, pz, r] of [
-      [0.05, 1.85, 0, 0.62],
-      [0.75, 1.25, -0.15, 0.55],
-      [-0.55, 1.45, 0.2, 0.5],
+      [0.05, 1.99, 0, 0.62],
+      [0.75, 1.31, -0.15, 0.55],
+      [-0.55, 1.53, 0.2, 0.5],
       [0.2, 1.05, 0.55, 0.42],
       [-0.19, 1.34, -0.62, 0.37],
     ] as const) {
@@ -91,15 +112,19 @@ export function pine(
         6,
       );
       const phase = random() * Math.PI * 2;
-      for (let i = 0; i < 13; i++) {
+      const twigs = 19;
+      for (let i = 0; i < twigs; i++) {
         const a = phase + i * 2.4;
-        const length = r * (0.48 + random() * 0.65);
+        // Upright inner shoots fill each tier. The long outer tips stay low.
+        const reach = 0.28 + Math.sqrt((i + 0.5) / twigs) * 0.82;
+        const length = r * reach * (0.88 + random() * 0.21);
+        const rise = r * (0.96 - reach * 0.92 + random() * 0.29);
         const tip = joint
           .clone()
           .add(
             new THREE.Vector3(
               Math.cos(a) * length,
-              0.08 + random() * 0.14,
+              rise,
               Math.sin(a) * length * 0.86,
             ),
           );
@@ -115,11 +140,11 @@ export function pine(
         for (let j = 0; j < 6; j++) {
           const t = (j + 1) / 6;
           const p = joint.clone().lerp(tip, t);
-          const size = r * (0.27 + 0.16 * random());
+          const size = r * (0.3 + 0.16 * random());
           const light = p.y > py && random() < 0.62;
           b.part(shoot, light ? 'pineLight' : 'pine', ...p.toArray(), {
             rotation: [0, -a + (j % 2 ? 0.83 : -0.83), random() * 0.38 - 0.14],
-            scale: [size, size, size],
+            scale: [size, size * 1.28, size],
             outline: false,
           });
         }

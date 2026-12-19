@@ -660,7 +660,7 @@ export function buildMountain(b: ToonBuilder) {
         x,
         y + 1.92 * s,
         z,
-        [1.1, 0.92, 1.07],
+        [1.18, 1.03, 1.14],
         { outline: false },
         1,
       );
@@ -668,9 +668,9 @@ export function buildMountain(b: ToonBuilder) {
     }
     for (let j = 0; j < 3; j++)
       b.cylinder(
-        (0.87 - 0.18 * j) * s,
+        (0.93 - 0.18 * j) * s,
         0,
-        s * 1.63,
+        s * 1.76,
         j === 0 ? 'forest' : j === 1 ? 'pine' : 'pineLight',
         x,
         y + s * (1.38 + j * 0.56),

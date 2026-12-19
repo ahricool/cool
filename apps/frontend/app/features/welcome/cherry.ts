@@ -404,7 +404,20 @@ function floweringSpray(
             gradient.length - 1,
           )
         ]!;
-      flowers.bloom(pos, normal, spread * (0.76 + 0.55 * random()), tone, a);
+      const size = spread * (0.76 + 0.55 * random());
+      flowers.bloom(pos, normal, size, tone, a);
+      // Fill the inside of the spray without shifting its outer silhouette
+      // or consuming random samples that determine the next branch.
+      if (k % 3 === 1 && k < blooms - 1) {
+        const inner = normal
+          .clone()
+          .applyAxisAngle(THREE.Object3D.DEFAULT_UP, 1.2);
+        const bud = pos
+          .clone()
+          .addScaledVector(inner, spread * 0.72)
+          .lerp(fork, 0.26);
+        flowers.bloom(bud, inner, size * 0.92, tone, a + 1.2);
+      }
     }
   }
 }

@@ -327,7 +327,7 @@ function maple(
     },
     {
       from: fork,
-      to: [x + 0.64 * s, y + 1.78 * s, z - 0.22 * s] as THREE.Vector3Tuple,
+      to: [x + 0.64 * s, y + 1.86 * s, z - 0.22 * s] as THREE.Vector3Tuple,
       r: 0.06,
       clusters: [
         [0.0, 0.05, 0.0, 0.36, 'mapleOrange'],
@@ -338,7 +338,7 @@ function maple(
     },
     {
       from: fork,
-      to: [x - 0.18 * s, y + 1.88 * s, z + 0.48 * s] as THREE.Vector3Tuple,
+      to: [x - 0.18 * s, y + 2.0 * s, z + 0.48 * s] as THREE.Vector3Tuple,
       r: 0.06,
       clusters: [
         [0.0, 0.04, 0.0, 0.35, 'mapleRed'],
@@ -349,7 +349,7 @@ function maple(
     },
     {
       from: fork,
-      to: [x + 0.26 * s, y + 2.15 * s, z + 0.08 * s] as THREE.Vector3Tuple,
+      to: [x + 0.26 * s, y + 2.36 * s, z + 0.08 * s] as THREE.Vector3Tuple,
       r: 0.055,
       clusters: [
         [0.0, 0.06, 0.0, 0.38, 'mapleOrange'],
@@ -368,24 +368,26 @@ function maple(
     for (const [dx, dy, dz, radius, tone] of bough.clusters) {
       const fork = new THREE.Vector3(
         bx + (dx + (random() - 0.5) * 0.05) * s,
-        by + dy * s,
+        by + dy * 1.38 * s,
         bz + (dz + (random() - 0.5) * 0.05) * s,
       );
       const lift = 0.1 + random() * 0.35;
       const phase = random() * Math.PI;
       const tilt = (random() - 0.5) * 0.48;
       b.beam(bough.to, fork.toArray(), 0.019 * s, 'twig', 0.01 * s, plain, 4);
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 13; i++) {
         const a = phase + i * 2.4;
-        const length = radius * s * (0.73 + foliage() * 0.52);
+        // Fan the short shoots up and let the ends of the longer sprays droop.
+        const reach = 0.36 + foliage() * 0.88;
+        const length = radius * s * reach;
+        const rise =
+          radius *
+          s *
+          (lift + tilt * Math.cos(a) + 1.22 - 1.3 * reach + foliage() * 0.26);
         const tip = fork
           .clone()
           .add(
-            new THREE.Vector3(
-              Math.sin(a) * length,
-              (lift + tilt * Math.cos(a) + foliage() * 0.32) * length,
-              Math.cos(a) * length,
-            ),
+            new THREE.Vector3(Math.sin(a) * length, rise, Math.cos(a) * length),
           );
         b.beam(
           fork.toArray(),
@@ -398,7 +400,7 @@ function maple(
         );
         for (let j = 0; j < 7; j++) {
           const p = fork.clone().lerp(tip, 0.28 + Math.floor(j / 2) * 0.24);
-          const size = (0.078 + foliage() * 0.047) * s;
+          const size = (0.086 + foliage() * 0.05) * s;
           const yaw =
             a + (j === 6 ? 0 : (j % 2 ? 1 : -1) * (0.8 + foliage() * 0.68));
           b.part(leaf, tone, ...p.toArray(), {
@@ -453,26 +455,71 @@ function broadleaf(
     {},
     8,
   );
+  const leaf = foldedLeaf();
+  const foliage = seeded(34189);
+  const plain = { outline: false };
   for (let i = 0; i < 14; i++) {
     const a = i * 2.39996;
     const r = Math.sqrt((i + 0.5) / 14) * 0.9 * s;
     const py = y + (1.55 + (1 - r / (0.9 * s)) * 0.75 + random() * 0.2) * s;
-    b.ball(
-      (0.36 + random() * 0.18) * s,
-      py > y + 2.1 * s ? 'leafLight' : random() < 0.4 ? 'leafDeep' : 'leaf',
+    const reach = (0.36 + random() * 0.18) * s;
+    const tone =
+      py > y + 2.1 * s ? 'leafLight' : random() < 0.4 ? 'leafDeep' : 'leaf';
+    const joint = new THREE.Vector3(
       x + Math.cos(a) * r,
       py,
       z + Math.sin(a) * r,
-      [1.1, 0.9, 1.1],
-      {},
-      2,
     );
+    b.beam(
+      [x + 0.08 * s, y + 1.28 * s, z],
+      joint.toArray(),
+      0.048 * s,
+      'bark',
+      0.018 * s,
+      plain,
+      5,
+    );
+    for (let j = 0; j < 12; j++) {
+      const yaw = a + j * 2.4;
+      const length = reach * (0.45 + foliage() * 0.5);
+      const tip = joint
+        .clone()
+        .add(
+          new THREE.Vector3(
+            Math.cos(yaw) * length,
+            reach * (foliage() - 0.22),
+            Math.sin(yaw) * length,
+          ),
+        );
+      b.beam(
+        joint.toArray(),
+        tip.toArray(),
+        0.014 * s,
+        'twig',
+        0.005 * s,
+        plain,
+        4,
+      );
+      for (let k = 0; k < 9; k++) {
+        const p = joint.clone().lerp(tip, 0.2 + 0.1 * k);
+        const size = (0.16 + foliage() * 0.12) * s;
+        b.part(leaf, tone, ...p.toArray(), {
+          rotation: [
+            foliage() - 0.5,
+            -yaw + (k % 2 ? 1 : -1) * foliage() * 1.6,
+            foliage() - 0.42,
+          ],
+          scale: [size, size, size * 2.3],
+          outline: false,
+        });
+      }
+    }
   }
 }
 
 // A folded blade with a raised midrib and a bowed tip. Both faces are
-// visible as the camera circles the grove.
-function bambooLeaf() {
+// visible as the camera circles the tree.
+function foldedLeaf() {
   const blade = new THREE.BufferGeometry();
   blade.setAttribute(
     'position',
@@ -497,7 +544,7 @@ function bamboo(
   b.withTransform(frame, () => {
     // Keep leaf variation independent of the rest of the courtyard planting.
     const foliage = seeded(28771);
-    const blade = bambooLeaf();
+    const blade = foldedLeaf();
     const plain = { outline: false };
     for (let i = 0; i < stems; i++) {
       const angle = i * 2.4 + random() * 0.4;
