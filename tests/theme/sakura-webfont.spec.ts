@@ -102,6 +102,9 @@ test('Admin uses WenKai only in the Sakura default font preview', async ({
   expect(await downloadedWebfonts(page)).toEqual([]);
 
   await page.getByRole('tab', { name: '外观', exact: true }).click();
+  await expect(
+    page.getByRole('radio', { name: 'LXWG', exact: true }),
+  ).toBeChecked();
   await expect(page.getByText('春天的故事，慢慢写。 Sakura 2026')).toHaveCSS(
     'font-family',
     new RegExp(`^"?${wenkai}`),

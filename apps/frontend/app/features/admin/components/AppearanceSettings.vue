@@ -65,7 +65,7 @@ const fields = [
           v-model="model.font"
           aria-labelledby="appearance-font-label"
         >
-          <el-radio-button value="default">{{ t('默认字体') }}</el-radio-button>
+          <el-radio-button value="default">LXWG</el-radio-button>
           <el-radio-button value="bubble-candy">{{
             t('梦幻泡泡糖果')
           }}</el-radio-button>
