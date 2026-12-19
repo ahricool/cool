@@ -8,7 +8,11 @@ const HEIGHT = 128;
 const EYE = 14;
 const FOOT = HEIGHT - EYE - 10;
 const PITCH = HEIGHT + 16;
-const DOLL_SCALE = 2;
+// Keep the responsive fit tied to the design canvas, independent of the artwork.
+const MIN_LAYOUT_HEIGHT = 618;
+const PLAQUE_SCALE = 0.9;
+// The doll inherits the plaque scale. Cancel it to size the doll independently.
+const DOLL_SCALE = 1.5 / PLAQUE_SCALE;
 const HEAD_CENTER = 37;
 const HEAD_RADIUS = 19;
 const HEAD_TOP = HEAD_CENTER - HEAD_RADIUS;
@@ -532,11 +536,9 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
     if (!panel) return;
     const rect = panel.getBoundingClientRect();
     // Shorten the string first on landscape phones to preserve the hit areas.
-    scale = Math.min(
-      1,
-      rect.width / WIDTH,
-      rect.height / (SOLID_LENGTH + HEIGHT / 2),
-    );
+    scale =
+      PLAQUE_SCALE *
+      Math.min(1, rect.width / WIDTH, rect.height / MIN_LAYOUT_HEIGHT);
     const cord = Math.min(CORD_LENGTH, rect.height / scale - SOLID_LENGTH);
     chainLength = SOLID_LENGTH + cord;
     doll.position.y = HEAD_TOP * DOLL_SCALE - cord;
