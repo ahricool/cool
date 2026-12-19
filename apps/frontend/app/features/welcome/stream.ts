@@ -1,153 +1,89 @@
 import * as THREE from 'three';
-import { meadow } from './layout';
+import { valley } from './layout';
+import { brook } from './summit';
 
-/**
- * A brook that comes down from the back-left ridges, bends around the plinth
- * through the front meadow and runs off towards the right-hand hills.
- */
-const course = [
-  [-62, -58],
-  [-30, -26],
-  [-15.5, -14],
-  [-12.4, -6],
-  [-12, 2],
-  [-10, 10.8],
-  [-2, 13.8],
-  [6, 13.6],
-  [12.8, 10],
-  [17.5, 10.2],
-  [30, 18],
-  [70, 40],
-] as const;
-
-export const stream = {
-  /** Typical half width of the water; it swells and narrows along the way. */
-  water: 0.9,
-  /** Sandy lip and grassy bank beyond the water's edge. */
-  sand: 0.2,
-  bank: 0.35,
+// Horizontal water and falling water share a single arc-length coordinate.
+// Rows are [centre x, surface y, z, half width].
+export const middlePool = { x: -8.55, y: -7.55, z: 8.13, r: 2.05, phase: 0.7 };
+export const plungePool = {
+  x: -10.66,
+  y: valley.floor - 0.62,
+  z: 13.52,
+  r: 3.82,
+  phase: 2.8,
 };
 
-/** Half widths across one point: water edge, sand edge, bank edge. */
-export function streamEdges(width: number) {
-  const water = stream.water * width;
-  return {
-    water,
-    sand: water + stream.sand,
-    bank: water + stream.sand + stream.bank,
-  };
+export type Pool = typeof middlePool;
+
+// The water, supporting ledge and stones follow the same scalloped shore.
+// Keep a deeper bay on the uphill side, where the falling sheet lands.
+export function poolRadius(pool: Pool, a: number) {
+  const { phase, r } = pool;
+  return (
+    r *
+    (1 +
+      0.092 * Math.sin(3 * a + phase) +
+      0.061 * Math.cos(5 * a - phase) +
+      0.028 * Math.sin(8 * a + phase) +
+      0.12 * Math.max(0, Math.cos(a + 0.94)) ** 12)
+  );
 }
 
-const curve = new THREE.CatmullRomCurve3(
-  course.map(([x, z]) => new THREE.Vector3(x, 0, z)),
-  false,
-  'centripetal',
-);
-/**
- * Evenly spaced points along the brook, about half a unit apart, each with a
- * width factor: overlapping waves give wide pools and tight narrows without
- * pinching shut.
- */
-export const streamPoints = curve
-  .getSpacedPoints(Math.round(curve.getLength() / 0.5))
-  .map(({ x, z }, i) => {
-    const along = i * 0.5;
-    const width = Math.max(
-      0.55,
-      1 +
-        Math.sin(along * 0.07 + 0.7) * 0.42 +
-        Math.sin(along * 0.19 + 2.1) * 0.25 +
-        Math.sin(along * 0.47 + 4.0) * 0.1,
-    );
-    return { x, z, width };
-  });
-
-/** How far (x, z) lies outside the brook's grassy bank; negative inside it. */
-export function streamClearance(x: number, z: number) {
-  let best = Infinity;
-  for (const point of streamPoints)
-    best = Math.min(
-      best,
-      Math.hypot(point.x - x, point.z - z) - streamEdges(point.width).bank,
-    );
-  return best;
-}
-
-/**
- * Flat ribbon in three crisp strips per side (bank, sand, water), so the cel
- * look keeps hard colour edges. `flow` carries distance along the brook,
- * position across the water (0 to 1) and whether the strip is water.
- */
-export function streamGeometry(colors: {
-  water: THREE.Color;
-  sand: THREE.Color;
-  bank: THREE.Color;
-}) {
-  // Strip edges as multiples of each point's own half widths.
-  const strips: [
-    keyof ReturnType<typeof streamEdges>,
-    number,
-    keyof ReturnType<typeof streamEdges>,
-    number,
-    THREE.Color,
-    number,
-  ][] = [
-    ['bank', -1, 'sand', -1, colors.bank, 0],
-    ['sand', -1, 'water', -1, colors.sand, 0],
-    ['water', -1, 'water', 1, colors.water, 1],
-    ['water', 1, 'sand', 1, colors.sand, 0],
-    ['sand', 1, 'bank', 1, colors.bank, 0],
+// Both edges of the water stay plumb after the short turn over the lip.
+function drop(
+  x: number,
+  y: number,
+  z: number,
+  width: number,
+  bottom: number,
+): THREE.Vector4Tuple[] {
+  return [
+    [x, y, z, width],
+    [x, bottom - 0.1, z, width],
   ];
+}
+
+export const cascades: THREE.Vector4Tuple[][] = [
+  [
+    ...brook,
+    [-7.46, 0.02, 6.84, 0.375],
+    [-7.52, -0.016, 6.97, 0.365],
+    [-7.545, -0.069, 7.04, 0.36],
+    ...drop(-7.55, -0.14, 7.07, 0.36, middlePool.y),
+  ],
+  [
+    [-8.58, middlePool.y + 0.012, 8.92, 0.76],
+    [-8.72, middlePool.y + 0.009, 9.87, 0.59],
+    [-8.87, middlePool.y + 0.005, 10.36, 0.48],
+    [-8.98, middlePool.y - 0.012, 10.61, 0.46],
+    [-9.03, middlePool.y - 0.044, 10.76, 0.45],
+    [-9.047, middlePool.y - 0.1, 10.85, 0.45],
+    ...drop(-9.05, -7.73, 10.89, 0.45, plungePool.y),
+  ],
+];
+
+export function streamGeometry(rows: THREE.Vector4Tuple[]) {
   const positions: number[] = [],
-    tints: number[] = [],
-    flows: number[] = [],
+    uv: number[] = [],
     indices: number[] = [];
-  let along = 0;
-  const side = new THREE.Vector2();
-  for (let i = 0; i < streamPoints.length; i++) {
-    const point = streamPoints[i]!;
-    const before = streamPoints[Math.max(0, i - 1)]!,
-      after = streamPoints[Math.min(streamPoints.length - 1, i + 1)]!;
-    side.set(-(after.z - before.z), after.x - before.x).normalize();
-    if (i) along += Math.hypot(point.x - before.x, point.z - before.z);
-    const edges = streamEdges(point.width);
-    for (const [fromEdge, fromSide, toEdge, toSide, tint, water] of strips)
-      for (const offset of [
-        edges[fromEdge] * fromSide,
-        edges[toEdge] * toSide,
-      ]) {
-        positions.push(
-          point.x + side.x * offset,
-          meadow.y + 0.02,
-          point.z + side.y * offset,
-        );
-        tint.toArray(tints, tints.length);
-        flows.push(along, (offset + edges.water) / (edges.water * 2), water);
-      }
-  }
-  const perRow = strips.length * 2;
-  for (let i = 0; i + 1 < streamPoints.length; i++)
-    for (let k = 0; k < strips.length; k++) {
-      const a = i * perRow + k * 2,
-        b = a + 1,
-        c = a + perRow,
-        d = b + perRow;
-      indices.push(a, b, c, b, d, c);
+  let distance = 0;
+  rows.forEach(([x, y, z, w], i) => {
+    if (i) {
+      const last = rows[i - 1]!;
+      distance += Math.hypot(x - last[0], y - last[1], z - last[2]);
     }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(positions, 3),
-  );
-  geometry.setAttribute(
-    'normal',
-    new THREE.Float32BufferAttribute(
-      new Float32Array(positions.length).map((_, i) => (i % 3 === 1 ? 1 : 0)),
-      3,
-    ),
-  );
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(tints, 3));
-  geometry.setAttribute('flow', new THREE.Float32BufferAttribute(flows, 3));
-  geometry.setIndex(indices);
-  return geometry;
+    for (let j = 0; j <= 12; j++) {
+      const side = j / 6 - 1;
+      positions.push(x + side * w, y, z + (1 - side * side) * w * 0.16);
+      uv.push(side, distance);
+      const n = i * 13 + j;
+      if (i && j) indices.push(n - 14, n - 1, n, n - 14, n, n - 13);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
 }

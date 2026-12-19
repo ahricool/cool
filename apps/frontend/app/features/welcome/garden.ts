@@ -1,14 +1,18 @@
+import { summitTrees, summitRocks, nearWater, onSummit } from './summit';
 import * as THREE from 'three';
+import { cedar, pine } from './vegetation';
+import { buildSummitCherries } from './cherry';
+import { buildRearGarden } from './rear-garden';
 import { buildCats } from './cats';
 import {
-  gravel,
+  court,
+  courtRadius,
   groundAt,
   isLawn,
   lanterns,
   mound,
   office,
   path,
-  plinth,
   sakuraTrees,
   stairs,
   storehouse,
@@ -24,96 +28,12 @@ import {
   buildStorehouse,
   buildTemizuya,
   buildTorii,
-  fence,
-  terraceFence,
 } from './structures';
-import {
-  createRamp,
-  createSharedUniforms,
-  seeded,
-  ToonBuilder,
-  type Tone,
-} from './toon';
+import { createRamp, createSharedUniforms, seeded, ToonBuilder } from './toon';
 
 type Random = () => number;
 const pick = <T>(random: Random, items: readonly T[]) =>
   items[Math.floor(random() * items.length)]!;
-
-/** Square display base: grass top, timber course and a dressed-stone wall. */
-function buildPlinth(b: ToonBuilder, random: Random) {
-  const { half, radius, bottom } = plinth;
-  const size = half * 2;
-  b.slab(
-    size - 0.08,
-    size - 0.08,
-    -0.34 - bottom,
-    -0.34,
-    'mortar',
-    0,
-    0,
-    radius,
-  );
-  const rows = 3,
-    rowHeight = (-0.38 - bottom) / rows;
-  const straight = half - radius;
-  for (let row = 0; row < rows; row++) {
-    const y = bottom + rowHeight * (row + 0.5);
-    for (let side = 0; side < 4; side++) {
-      let at = -straight + (row % 2) * 0.3 * random();
-      while (at < straight - 0.12) {
-        const length = Math.min(0.55 + random() * 0.5, straight - at);
-        const tone = pick(random, [
-          'stone',
-          'stone',
-          'stoneLight',
-          'stoneLight',
-          'stoneDark',
-        ] as const);
-        const center = at + length / 2;
-        const [x, z, ry] =
-          side === 0
-            ? [center, half - 0.06, 0]
-            : side === 1
-              ? [center, -half + 0.06, 0]
-              : side === 2
-                ? [half - 0.06, center, Math.PI / 2]
-                : [-half + 0.06, center, Math.PI / 2];
-        b.box(length - 0.035, rowHeight - 0.035, 0.12, tone, x, y, z, {
-          rotation: [0, ry, 0],
-        });
-        at += length;
-      }
-    }
-  }
-  for (const x of [-straight, straight])
-    for (const z of [-straight, straight])
-      b.cylinder(
-        radius - 0.02,
-        radius - 0.02,
-        -0.38 - bottom,
-        'stoneLight',
-        x,
-        (bottom - 0.38) / 2,
-        z,
-        16,
-      );
-  b.slab(size + 0.04, size + 0.04, 0.22, -0.13, 'wood', 0, 0, radius);
-  b.slab(size + 0.08, size + 0.08, 0.035, -0.115, 'woodLight', 0, 0, radius, {
-    outline: false,
-  });
-  for (let i = 0; i < 21; i++) {
-    const at = -straight + 0.2 + i * ((straight * 2 - 0.4) / 20);
-    for (const side of [-1, 1]) {
-      b.box(0.03, 0.2, 0.03, 'woodDark', at, -0.24, side * (half + 0.02), {
-        outline: false,
-      });
-      b.box(0.03, 0.2, 0.03, 'woodDark', side * (half + 0.02), -0.24, at, {
-        outline: false,
-      });
-    }
-  }
-  b.slab(size, size, 0.12, 0, 'grass', 0, 0, radius);
-}
 
 function buildTerrace(b: ToonBuilder, random: Random) {
   const { top, front, back, half } = terrace;
@@ -138,6 +58,7 @@ function buildTerrace(b: ToonBuilder, random: Random) {
     for (const [from, to, fixed, axis] of [
       [-half, -stairs.half - 0.25, front, 'x'],
       [stairs.half + 0.25, half, front, 'x'],
+      [-half, half, back, 'x'],
       [back, front, -half, 'z'],
       [back, front, half, 'z'],
     ] as const) {
@@ -150,7 +71,7 @@ function buildTerrace(b: ToonBuilder, random: Random) {
           'stone',
           axis === 'x' ? from + 0.125 : fixed + Math.sign(fixed) * 0.02,
           y,
-          axis === 'x' ? fixed + 0.02 : from + 0.125,
+          axis === 'x' ? fixed + (fixed === back ? -0.02 : 0.02) : from + 0.125,
         );
       while (at < to - 0.1) {
         const length = Math.min(0.5 + random() * 0.4, to - at);
@@ -169,7 +90,7 @@ function buildTerrace(b: ToonBuilder, random: Random) {
             tone,
             center,
             y,
-            fixed + 0.02,
+            fixed + (fixed === back ? -0.02 : 0.02),
           );
         else
           b.box(
@@ -208,8 +129,6 @@ function buildTerrace(b: ToonBuilder, random: Random) {
       top + 0.02,
       centerZ,
     );
-  terraceFence(b, -half + 0.2, -stairs.half - 0.35, front + 0.02 - 0.12);
-  terraceFence(b, stairs.half + 0.35, half - 0.2, front + 0.02 - 0.12);
   // Stone stairs down to the court, flanked by cheek walls.
   const steps = stairs.steps - 1,
     tread = (stairs.front - front) / steps,
@@ -262,19 +181,39 @@ function komainu(b: ToonBuilder, x: number, z: number, facing: number) {
 }
 
 function buildCourtyard(b: ToonBuilder, random: Random) {
-  const width = gravel.maxX - gravel.minX,
-    depth = gravel.maxZ - gravel.minZ;
-  b.slab(
-    width,
-    depth,
-    0.05,
-    0.035,
-    'gravel',
-    gravel.minX + width / 2,
-    gravel.minZ + depth / 2,
-    0.5,
-    { outline: false },
-  );
+  const edge = new THREE.Shape();
+  const bank = seeded(163);
+  for (let i = 0; i < 104; i++) {
+    const a = (i * Math.PI) / 52,
+      r = courtRadius(a);
+    const x = court.x + court.rx * Math.cos(a) * r,
+      z = court.z + court.rz * Math.sin(a) * r;
+    if (i === 0) edge.moveTo(x, -z);
+    else edge.lineTo(x, -z);
+    // Patches of gravel and moss overlap the edge without forming a border.
+    if (Math.abs(x) < 1 || bank() < 0.32) continue;
+    for (let j = 0; j < 3; j++) {
+      const px = x + (bank() - 0.5) * 0.58,
+        pz = z + (bank() - 0.5) * 0.48;
+      b.ball(
+        0.05 + bank() * 0.1,
+        j === 0 ? 'grassDeep' : j === 1 ? 'stoneLight' : 'gravel',
+        px,
+        groundAt(px, pz),
+        pz,
+        [1.48, 0.23, 1],
+        { outline: false },
+        0,
+      );
+    }
+  }
+  edge.closePath();
+  const bed = new THREE.ExtrudeGeometry(edge, {
+    depth: 0.045,
+    bevelEnabled: false,
+  });
+  bed.rotateX(-Math.PI / 2);
+  b.part(bed, 'gravel', 0, -0.01, 0, { outline: false });
   // Worn paving stones, two staggered columns.
   let z = path.start + 0.04;
   let row = 0;
@@ -334,82 +273,6 @@ function buildCourtyard(b: ToonBuilder, random: Random) {
     }
   komainu(b, -1.3, 1.2, 1);
   komainu(b, 1.3, 1.2, -1);
-}
-
-function sakura(
-  b: ToonBuilder,
-  random: Random,
-  x: number,
-  y: number,
-  z: number,
-  s: number,
-) {
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.4;
-    b.beam(
-      [x, y + 0.25 * s, z],
-      [x + Math.cos(a) * 0.45 * s, y - 0.02, z + Math.sin(a) * 0.45 * s],
-      0.11 * s,
-      'bark',
-      0.05 * s,
-    );
-  }
-  const knee: THREE.Vector3Tuple = [x + 0.18 * s, y + 0.9 * s, z + 0.05 * s];
-  const crown: THREE.Vector3Tuple = [x - 0.05 * s, y + 1.65 * s, z - 0.05 * s];
-  b.beam([x, y - 0.05, z], knee, 0.26 * s, 'bark', 0.19 * s, {}, 9);
-  b.beam(knee, crown, 0.19 * s, 'bark', 0.13 * s, {}, 9);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + random() * 0.5;
-    const reach = (0.9 + random() * 0.45) * s;
-    b.beam(
-      i % 2 ? crown : knee,
-      [
-        x + Math.cos(a) * reach,
-        y + (2.0 + random() * 0.5) * s,
-        z + Math.sin(a) * reach,
-      ],
-      0.09 * s,
-      'bark',
-      0.035 * s,
-    );
-  }
-  // Billowing canopy: a dome of puffs, paler on top, deeper pink underneath.
-  for (let i = 0; i < 30; i++) {
-    const a = i * 2.39996 + random() * 0.3;
-    const r = Math.sqrt((i + 0.5) / 30) * 1.45 * s;
-    const lift = (1 - (r / (1.45 * s)) ** 2) * 0.75 * s;
-    const py = y + (2.25 + random() * 0.25) * s + lift;
-    const tone: Tone =
-      py > y + 2.75 * s
-        ? 'blossomLight'
-        : random() < 0.3
-          ? 'blossomDeep'
-          : 'blossom';
-    b.ball(
-      (0.42 + random() * 0.22) * s,
-      tone,
-      x + Math.cos(a) * r,
-      py,
-      z + Math.sin(a) * r,
-      [1.1, 0.82, 1.1],
-      {},
-      2,
-    );
-  }
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + random();
-    const r = 1.35 * s;
-    b.ball(
-      0.26 * s,
-      'blossomDeep',
-      x + Math.cos(a) * r,
-      y + 1.95 * s,
-      z + Math.sin(a) * r,
-      [1, 1.25, 1],
-      {},
-      2,
-    );
-  }
 }
 
 /** Early-winter Japanese maple (momiji): forked limbs and tiered red-gold clouds. */
@@ -525,7 +388,12 @@ function maple(
     const lz = THREE.MathUtils.clamp(z + 0.15 * s + Math.sin(a) * r, -5.9, 5.9);
     b.part(
       new THREE.CircleGeometry(0.032 + random() * 0.018, 5),
-      pick(random, ['mapleRed', 'mapleOrange', 'mapleGold', 'mapleDeep'] as const),
+      pick(random, [
+        'mapleRed',
+        'mapleOrange',
+        'mapleGold',
+        'mapleDeep',
+      ] as const),
       lx,
       groundAt(lx, lz) + 0.004,
       lz,
@@ -573,68 +441,6 @@ function broadleaf(
 }
 
 /** Tall sugi cedar: stacked tiers that read as a dark backdrop for the hall. */
-function cedar(b: ToonBuilder, x: number, y: number, z: number, s: number) {
-  b.cylinder(0.14 * s, 0.1 * s, 1.0 * s, 'bark', x, y + 0.5 * s, z, 8);
-  const tiers = [
-    [0.95, 0.95, 1.05],
-    [0.78, 0.9, 1.65],
-    [0.6, 0.85, 2.2],
-    [0.42, 0.75, 2.7],
-    [0.24, 0.6, 3.12],
-  ] as const;
-  tiers.forEach(([r, h, at], i) =>
-    b.cylinder(
-      r * s,
-      0.0,
-      h * s,
-      i % 2 ? 'pineLight' : 'pine',
-      x,
-      y + at * s,
-      z,
-      9,
-      { rotation: [0, i * 0.5, 0] },
-    ),
-  );
-}
-
-/** Garden pine with flat cloud-pruned pads. */
-function pine(b: ToonBuilder, x: number, y: number, z: number, s: number) {
-  const bend: THREE.Vector3Tuple = [x + 0.35 * s, y + 0.8 * s, z - 0.1 * s];
-  const top: THREE.Vector3Tuple = [x + 0.05 * s, y + 1.65 * s, z];
-  b.beam([x, y, z], bend, 0.16 * s, 'bark', 0.12 * s, {}, 8);
-  b.beam(bend, top, 0.12 * s, 'bark', 0.08 * s, {}, 8);
-  for (const [px, py, pz, r] of [
-    [0.05, 1.85, 0, 0.62],
-    [0.75, 1.25, -0.15, 0.55],
-    [-0.55, 1.45, 0.2, 0.5],
-    [0.2, 1.05, 0.55, 0.42],
-  ] as const) {
-    b.beam(
-      py > 1.6 ? top : bend,
-      [x + px * s, y + (py - 0.05) * s, z + pz * s],
-      0.05 * s,
-      'bark',
-      0.03 * s,
-    );
-    b.ball(
-      r * s,
-      'pine',
-      x + px * s,
-      y + py * s,
-      z + pz * s,
-      [1.25, 0.42, 1.1],
-    );
-    b.ball(
-      r * 0.75 * s,
-      'pineLight',
-      x + px * s,
-      y + (py + 0.12) * s,
-      z + pz * s,
-      [1.2, 0.4, 1.05],
-    );
-  }
-}
-
 function bamboo(
   b: ToonBuilder,
   random: Random,
@@ -754,19 +560,14 @@ function scatter(b: ToonBuilder, random: Random) {
     const near = random() < 0.55;
     const x = near ? tree.x + (random() - 0.5) * 3.4 : (random() - 0.5) * 11.6;
     const z = near ? tree.z + (random() - 0.5) * 3.4 : 0.6 + random() * 5.4;
-    if (Math.abs(x) > 6.1 || Math.abs(z) > 6.1) continue;
+    if (!onSummit(x, z, 0.1) || nearWater(x, z, 0.1)) continue;
     const onTerrace = z < terrace.front && Math.abs(x) < terrace.half;
     if (onTerrace || (Math.abs(x) < path.half + 0.1 && z > path.start))
       continue;
     const ground =
       Math.hypot(x - tree.x, z - tree.z) < 1.4 && tree === sakuraTrees[0]
         ? tree.y - 0.08
-        : x > gravel.minX &&
-            x < gravel.maxX &&
-            z > gravel.minZ &&
-            z < gravel.maxZ
-          ? 0.04
-          : 0.005;
+        : groundAt(x, z) + 0.005;
     b.part(
       new THREE.CircleGeometry(0.028 + random() * 0.02, 5),
       random() < 0.75 ? 'blossom' : 'blossomDeep',
@@ -780,29 +581,10 @@ function scatter(b: ToonBuilder, random: Random) {
       },
     );
   }
-  // Soft patches of deeper and sunnier grass break up the lawn.
-  for (let i = 0, placed = 0; placed < 34 && i < 600; i++) {
-    const x = (random() - 0.5) * 12,
-      z = (random() - 0.5) * 12;
-    if (!isLawn(x, z)) continue;
-    placed++;
-    b.part(
-      new THREE.CircleGeometry(0.3 + random() * 0.35, 10),
-      random() < 0.6 ? 'grassDeep' : 'moss',
-      x,
-      0.004 + placed * 0.0002,
-      z,
-      {
-        rotation: [-Math.PI / 2, 0, random() * 3],
-        scale: [1.5 + random(), 1, 1],
-        outline: false,
-      },
-    );
-  }
   // Wild flowers dotting the lawn: clover white, dandelion yellow, a few pinks.
-  for (let i = 0, placed = 0; placed < 170 && i < 3000; i++) {
-    const x = (random() - 0.5) * 12.3,
-      z = (random() - 0.5) * 12.3;
+  for (let i = 0, placed = 0; placed < 270 && i < 3000; i++) {
+    const x = random() * 22 - 12,
+      z = (random() - 0.5) * 17;
     if (!isLawn(x, z) || Math.hypot(x - mound.x, z - mound.z) < 1.8) continue;
     placed++;
     const tone = pick(random, [
@@ -838,18 +620,60 @@ function scatter(b: ToonBuilder, random: Random) {
   }
 }
 
+function plantSummit(b: ToonBuilder) {
+  const random = seeded(4606);
+  for (const [x, z, size] of summitRocks) rock(b, random, x, 0, z, size);
+  for (const [species, x, z, size] of summitTrees) {
+    if (species === 'cedar') cedar(b, x, 0, z, size);
+    if (species === 'pine') pine(b, x, 0, z, size);
+    // Uneven drifts gather under the canopy and trail into the court.
+    for (let j = 0; j < 46; j++) {
+      const angle = random() * Math.PI * 2;
+      const reach = 0.27 + random() * 1.76 * size;
+      const px = x + reach * Math.cos(angle) + 0.29,
+        pz = z + reach * Math.sin(angle);
+      if (
+        !onSummit(px, pz, 0.12) ||
+        nearWater(px, pz, 0.08) ||
+        groundAt(px, pz) > 0.04
+      )
+        continue;
+      const tone =
+        species === 'sakura'
+          ? 'blossomPaint'
+          : j % 3
+            ? 'mapleGold'
+            : 'mapleOrange';
+      b.part(
+        new THREE.CircleGeometry(0.033 + random() * 0.033, 6),
+        tone,
+        px,
+        groundAt(px, pz) + 0.009,
+        pz,
+        {
+          rotation: [-Math.PI / 2, 0, random() * 6.28],
+          scale: [1.58, 0.7, 1],
+          outline: false,
+          still: true,
+        },
+      );
+    }
+  }
+}
+
 /** Static, asset-free shrine miniature; static geometry is batched by material. */
 export function createWelcomeGarden(
   shared = createSharedUniforms(),
   ramp: THREE.Texture = createRamp(),
 ) {
   const b = new ToonBuilder();
-  const random = seeded(20261023);
-  buildPlinth(b, random);
-  buildTerrace(b, random);
-  buildCourtyard(b, random);
-  buildMound(b, random);
+  const site = seeded(20261023);
+
+  buildTerrace(b, site);
+  buildCourtyard(b, site);
+  buildMound(b, site);
   buildHall(b);
+  buildRearGarden(b);
   buildOffice(b);
   buildStorehouse(b);
   buildTorii(b);
@@ -859,12 +683,9 @@ export function createWelcomeGarden(
   buildEmaRack(b);
   buildOmikuji(b);
   buildNoticeBoard(b);
-  fence(b, [-6.02, -0.2], [-6.02, 5.75]);
-  fence(b, [6.02, 0.55], [6.02, 5.75]);
-  fence(b, [-5.75, 6.02], [-1.75, 6.02]);
-  fence(b, [1.75, 6.02], [5.75, 6.02]);
-  for (const tree of sakuraTrees)
-    sakura(b, random, tree.x, tree.y, tree.z, tree.scale);
+  buildSummitCherries(b);
+  // Keep the original garden planting independent of the cherries.
+  const random = seeded(994716814);
   cedar(b, -3.05, terrace.top, -5.55, 1.15);
   cedar(b, 3.0, terrace.top, -5.6, 1.05);
   cedar(b, -1.75, terrace.top, -5.85, 0.9);
@@ -894,6 +715,7 @@ export function createWelcomeGarden(
   ] as const)
     rock(b, random, x, groundAt(x, z), z, s);
   scatter(b, random);
+  plantSummit(b);
   buildCats(b);
   const root = b.build(shared, ramp);
   root.name = 'welcome-garden';

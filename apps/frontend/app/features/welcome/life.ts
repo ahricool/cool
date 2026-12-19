@@ -1,4 +1,6 @@
+import { onSummit } from './summit';
 import * as THREE from 'three';
+import { cherryPetalStart } from './cherry';
 import { createBasinWater } from './basin';
 import type { Daylight } from './daylight';
 import {
@@ -10,7 +12,6 @@ import {
   isLawn,
   mound,
   office,
-  sakuraTrees,
   storehouse,
   torii,
 } from './layout';
@@ -162,6 +163,12 @@ function buildDangling(shared: SharedUniforms, ramp: THREE.Texture) {
     office.base + 1.55,
     office.z + office.depth / 2 + 0.16,
   );
+  for (const side of [-1, 1]) {
+    const x = hall.x + side * 1.21,
+      z = hall.z - hall.depth / 2 - 0.28;
+    b.box(0.05, 0.21, 0.05, 'woodDark', x, hall.floor + 1.69, z);
+    chochin(x, hall.floor + 1.36, z);
+  }
   chochin(storehouse.x + 0.42, 1.38, storehouse.z + 0.95);
 
   // Glass wind chime with its paper tanzaku.
@@ -268,8 +275,8 @@ function buildGrass(
   const color = new THREE.Color();
   let placed = 0;
   for (let attempt = 0; placed < count && attempt < count * 20; attempt++) {
-    const x = (random() - 0.5) * 12.4,
-      z = (random() - 0.5) * 12.4;
+    const x = random() * 22 - 12,
+      z = (random() - 0.5) * 17;
     if (!isLawn(x, z)) continue;
     const onMound = Math.hypot(x - mound.x, z - mound.z) < 1.5;
     const y = onMound
@@ -313,30 +320,22 @@ function buildPetals(count: number) {
   petals.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   petals.frustumCulled = false;
   const dummy = new THREE.Object3D();
+  const starts = Array.from({ length: count }, (_, i) => cherryPetalStart(i));
   return {
     petals,
     update(time: number) {
       for (let i = 0; i < count; i++) {
-        const tree = sakuraTrees[i % 3 === 0 ? 1 : 0]!;
+        const start = starts[i]!;
         const seed = i * 12.9898;
         const period = 9 + (i % 7) * 1.3;
         const progress = (((time / period + ((i * 0.618) % 1)) % 1) + 1) % 1;
-        const angle = seed % (Math.PI * 2);
-        const reach = (0.4 + ((i * 0.37) % 1) * 1.1) * tree.scale;
-        const startY = tree.y + (2.1 + ((i * 0.53) % 1) * 0.8) * tree.scale;
-        const x =
-          tree.x +
-          Math.cos(angle) * reach +
-          progress * 1.6 +
-          Math.sin(time * 0.8 + seed) * 0.25;
-        const z =
-          tree.z +
-          Math.sin(angle) * reach +
-          progress * 0.9 +
-          Math.cos(time * 0.6 + seed) * 0.2;
-        const ground =
-          Math.abs(x) < 6.2 && Math.abs(z) < 6.2 ? groundAt(x, z) + 0.03 : -8;
-        const y = Math.max(ground, startY - progress * (startY - ground + 0.2));
+        const x = start.x + progress * 1.6 + Math.sin(time * 0.8 + seed) * 0.25;
+        const z = start.z + progress * 0.9 + Math.cos(time * 0.6 + seed) * 0.2;
+        const ground = onSummit(x, z) ? groundAt(x, z) + 0.03 : -8;
+        const y = Math.max(
+          ground,
+          start.y - progress * (start.y - ground + 0.2),
+        );
         const fade = Math.min(1, progress * 12, (1 - progress) * 10);
         dummy.position.set(x, y, z);
         dummy.rotation.set(
@@ -492,7 +491,7 @@ export function createGardenLife(
 ) {
   const root = new THREE.Group();
   root.name = 'welcome-life';
-  const falling = buildPetals(mobile ? 18 : 36);
+  const falling = buildPetals(mobile ? 36 : 72);
   const { motes, uniforms } = buildMotes(shared, mobile ? 26 : 48);
   const night = buildFireflies(shared, mobile ? 6 : 10);
   const basin = createBasinWater(shared, ramp);

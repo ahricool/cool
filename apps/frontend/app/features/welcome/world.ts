@@ -8,6 +8,7 @@ import { createDaylight, normalizeHour } from './daylight';
 import { createWelcomeGarden } from './garden';
 import { createGardenLife } from './life';
 import { createLandscape } from './landscape';
+import { valley } from './layout';
 import { createMenuBar } from './menu';
 import { createRain } from './rain';
 import type { SparkleModel } from './sparkle-model';
@@ -16,77 +17,21 @@ import { createSky } from './sky';
 import { canStand, surfaceAt } from './walk';
 import { createRamp, createSharedUniforms } from './toon';
 
+import {
+  createWelcomeCamera,
+  fitWelcomeCamera,
+  welcomeViews,
+  panWelcomeCamera,
+  welcomeCameraLimits,
+  welcomeFocus,
+} from './camera';
 export { createWelcomeGarden } from './garden';
-
-export const welcomeFocus = new THREE.Vector3(0, 0.75, -0.2);
-/** From straight overhead down to just above the focus's height. */
-export const welcomeCameraLimits = {
-  minDistance: 4,
-  maxDistance: 34,
-  minPolarAngle: 0,
-  maxPolarAngle: Math.PI * 0.47,
-};
-const focus = welcomeFocus;
-const PAN_BOUNDS = 28;
-const panForward = new THREE.Vector3();
-const panRight = new THREE.Vector3();
-const panDelta = new THREE.Vector3();
-
-/**
- * Translates both camera and orbit target across the horizontal plane along the
- * camera's current heading so WASD moves through the scene without twisting the
- * orbit pivot.
- */
-export function panWelcomeCamera(
-  camera: THREE.PerspectiveCamera,
-  target: THREE.Vector3,
-  forwardInput: number,
-  rightInput: number,
-  dt: number,
-): boolean {
-  if ((!forwardInput && !rightInput) || dt <= 0) return false;
-  panForward.subVectors(target, camera.position);
-  panForward.y = 0;
-  if (panForward.lengthSq() < 1e-6) {
-    // Straight overhead: camera local +Y points toward the top of the screen.
-    panForward.set(0, 1, 0).applyQuaternion(camera.quaternion);
-    panForward.y = 0;
-  }
-  if (panForward.lengthSq() < 1e-6) panForward.set(0, 0, -1);
-  panForward.normalize();
-  // Right-handed XZ perpendicular: forward × +Y = (-fz, 0, fx).
-  panRight.set(-panForward.z, 0, panForward.x);
-
-  const length = Math.hypot(forwardInput, rightInput);
-  const f = forwardInput / length;
-  const r = rightInput / length;
-  const distance = camera.position.distanceTo(target);
-  const speed = THREE.MathUtils.clamp(distance * 0.48, 4.5, 16);
-
-  panDelta
-    .copy(panForward)
-    .multiplyScalar(f * speed * dt)
-    .addScaledVector(panRight, r * speed * dt);
-
-  const nextX = THREE.MathUtils.clamp(
-    target.x + panDelta.x,
-    -PAN_BOUNDS,
-    PAN_BOUNDS,
-  );
-  const nextZ = THREE.MathUtils.clamp(
-    target.z + panDelta.z,
-    -PAN_BOUNDS,
-    PAN_BOUNDS,
-  );
-  const dx = nextX - target.x;
-  const dz = nextZ - target.z;
-  if (Math.abs(dx) < 1e-6 && Math.abs(dz) < 1e-6) return false;
-  target.x = nextX;
-  target.z = nextZ;
-  camera.position.x += dx;
-  camera.position.z += dz;
-  return true;
-}
+export {
+  createWelcomeCamera,
+  panWelcomeCamera,
+  welcomeCameraLimits,
+  welcomeFocus,
+} from './camera';
 
 /**
  * Bloom only after dusk and only on larger screens: a high threshold so just
@@ -99,27 +44,6 @@ export function welcomeBloom(lampIntensity: number, mobile: boolean) {
 /** Cel outlines hide most aliasing, so a modest cap is enough for a miniature. */
 export function welcomePixelRatio(devicePixelRatio: number, mobile: boolean) {
   return Math.min(devicePixelRatio || 1, mobile ? 1 : 1.25);
-}
-
-function fitWelcomeCamera(camera: THREE.PerspectiveCamera, aspect: number) {
-  camera.aspect = aspect;
-  // Keep the complete plinth in frame, with breathing room on portrait displays.
-  camera.fov = THREE.MathUtils.radToDeg(
-    2 *
-      Math.atan(
-        Math.tan(THREE.MathUtils.degToRad(38) / 2) * Math.max(1, 1.3 / aspect),
-      ),
-  );
-  camera.updateProjectionMatrix();
-}
-
-export function createWelcomeCamera(aspect = 1) {
-  const camera = new THREE.PerspectiveCamera(38, aspect, 0.1, 200);
-  camera.position.set(14.1, 9.6, 19.9);
-  camera.lookAt(focus);
-  fitWelcomeCamera(camera, aspect);
-  camera.updateMatrixWorld();
-  return camera;
 }
 
 export type Weather = 'clear' | 'rain';
@@ -155,7 +79,8 @@ export function mountWelcomeWorld(
   const scene = new THREE.Scene();
   const camera = createWelcomeCamera();
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.copy(focus);
+  controls.target.copy(welcomeFocus);
+  controls.saveState();
   controls.enablePan = false;
   Object.assign(controls, welcomeCameraLimits);
   controls.enableDamping = false;
@@ -163,8 +88,7 @@ export function mountWelcomeWorld(
   controls.zoomSpeed = 0.65;
   renderer.setPixelRatio(welcomePixelRatio(window.devicePixelRatio, mobile));
   renderer.shadowMap.enabled = true;
-  // Static casters only. Sparkle uses a contact blob, so the depth map is
-  // rebuilt when the sun moves, not every frame she idles or walks.
+  // Refresh shadows when the sun or character moves.
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -196,7 +120,11 @@ export function mountWelcomeWorld(
       textures = new Set<THREE.Texture>();
     const visit = (object: THREE.Object3D) => {
       if (object instanceof THREE.InstancedMesh) object.dispose();
-      if (object instanceof THREE.Mesh || object instanceof THREE.Points) {
+      if (
+        object instanceof THREE.Mesh ||
+        object instanceof THREE.Points ||
+        object instanceof THREE.Line
+      ) {
         geometries.add(object.geometry);
         for (const material of Array.isArray(object.material)
           ? object.material
@@ -322,23 +250,17 @@ export function mountWelcomeWorld(
     renderer.autoClear = true;
   }
   let menuReady = false;
-  const pressedKeys = new Set<'w' | 'a' | 's' | 'd'>();
-  function keyForEvent(
-    event: KeyboardEvent,
-  ): 'w' | 'a' | 's' | 'd' | undefined {
-    switch (event.code) {
-      case 'KeyW':
-        return 'w';
-      case 'KeyA':
-        return 'a';
-      case 'KeyS':
-        return 's';
-      case 'KeyD':
-        return 'd';
-    }
-    const key = event.key.toLowerCase();
-    if (key === 'w' || key === 'a' || key === 's' || key === 'd') return key;
-    return undefined;
+  const pressedKeys = new Set<string>();
+  // Fixed inspection views keep the same free orbit and pan controls.
+  let summitView = true;
+  function keyForEvent(event: KeyboardEvent) {
+    const key = event.code.startsWith('Key')
+      ? event.code.slice(3).toLowerCase()
+      : event.key.toLowerCase();
+    return ['w', 'a', 's', 'd', 'q', 'e', 'r', '1'].includes(key) ||
+      Object.hasOwn(welcomeViews, key)
+      ? key
+      : undefined;
   }
   function keyDown(event: KeyboardEvent) {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -353,6 +275,25 @@ export function mountWelcomeWorld(
       return;
     const key = keyForEvent(event);
     if (!key) return;
+    const view = welcomeViews[key];
+    if (view) {
+      clearKeys();
+      summitView = false;
+      fitWelcomeCamera(camera, camera.aspect, summitView);
+      camera.position.set(...view[0]);
+      controls.target.set(...view[1]);
+      controls.update();
+      requestRender();
+      return;
+    }
+    if (key === 'r' || key === '1') {
+      clearKeys();
+      summitView = true;
+      fitWelcomeCamera(camera, camera.aspect, summitView);
+      controls.reset();
+      requestRender();
+      return;
+    }
     pressedKeys.add(key);
     requestRender();
   }
@@ -389,9 +330,14 @@ export function mountWelcomeWorld(
           forwardInput,
           rightInput,
           rawDt,
+          Number(pressedKeys.has('e')) - Number(pressedKeys.has('q')),
         )
       )
         controls.update();
+    }
+    if (camera.position.y < valley.bottom + 1) {
+      camera.position.y = valley.bottom + 1;
+      camera.lookAt(controls.target);
     }
     time += dt;
     animate(dt);
@@ -409,8 +355,8 @@ export function mountWelcomeWorld(
       // Resizing clears the drawing buffer. Redraw now, including on-demand reduced-motion frames.
       present();
     }
-    if (!reducedMotion.matches || pressedKeys.size > 0)
-      frame = requestAnimationFrame(draw);
+    // controls.update() can already have scheduled the next frame via change.
+    if (!reducedMotion.matches || pressedKeys.size > 0) requestRender();
   }
   function requestRender() {
     if (!disposed && !lost && !frame && !document.hidden)
@@ -429,7 +375,7 @@ export function mountWelcomeWorld(
       viewportHeight = h;
       renderer.setSize(w, h);
       composer?.setSize(w, h);
-      fitWelcomeCamera(camera, w / h);
+      fitWelcomeCamera(camera, w / h, summitView);
     }
     menu?.layout();
     requestRender();
@@ -512,7 +458,7 @@ export function mountWelcomeWorld(
     sparkle = createSparkle(mobile);
     rain = createRain(mobile);
     const garden = createWelcomeGarden(shared, ramp);
-    ground = garden.children.filter(
+    ground = [...garden.children, ...landscape.peak.children].filter(
       (object): object is THREE.Mesh =>
         object instanceof THREE.Mesh &&
         object.material instanceof THREE.MeshToonMaterial,
@@ -555,7 +501,7 @@ export function mountWelcomeWorld(
     renderer.domElement.addEventListener('webglcontextlost', contextLost);
     renderer.domElement.addEventListener('pointerdown', pointerDown);
     renderer.domElement.addEventListener('pointerup', pointerUp);
-    // Swap in the official model when it exists locally; keep the standee otherwise.
+    // A missing optional character model leaves the garden usable.
     import('./sparkle-model')
       .then(({ loadSparkleModel }) => loadSparkleModel(shared, ramp))
       .then((loaded) => {

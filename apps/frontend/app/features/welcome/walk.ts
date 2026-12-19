@@ -1,3 +1,4 @@
+import { onSummit, nearWater, summitRocks, summitTrees } from './summit';
 import {
   canopy,
   bellRope,
@@ -11,7 +12,7 @@ import {
   offeringBox,
   office,
   omikuji,
-  plinth,
+  lookout,
   sakuraTrees,
   stairs,
   storehouse,
@@ -22,7 +23,7 @@ import {
 
 /**
  * Where Sparkle may walk. Every solid footprint in the courtyard (posts,
- * buildings, stone fixtures, fences, trunks) is listed with its real size and
+ * buildings, stone fixtures, trunks) is listed with its real size and
  * padded by her body radius; tree crowns and shrubs stay walkable. The open
  * area is rasterised once into a height-aware grid so she reaches the terrace
  * only by the stairs, never by stepping up its retaining wall.
@@ -53,10 +54,11 @@ const rect = (
   ry = 0,
 ): Blocker => ({ shape: 'rect', x, z, hw, hd, ry });
 
-const fenceFrom = stairs.half + 0.35,
-  fenceTo = terrace.half - 0.2;
-
 export const blockers: Blocker[] = [
+  rect(2.96, -7.23, 0.63, 0.47),
+  rect(0, -5.48, 2.28, 0.24),
+  circle(-1.7, -8.17, 0.22),
+  circle(1.7, -8.17, 0.22),
   // Hall on its raised stone base, deck and railings included.
   rect(hall.x, hall.z + 0.15, (hall.width + 1.3) / 2, (hall.depth + 1.1) / 2),
   // Offering box, bell rope and the canopy's two posts in front of the hall.
@@ -64,19 +66,8 @@ export const blockers: Blocker[] = [
   circle(bellRope.x, bellRope.z, 0.06),
   circle(-canopy.half, canopy.z, 0.14),
   circle(canopy.half, canopy.z, 0.14),
-  // Red tamagaki along the terrace's front edge, either side of the stairs.
-  rect(
-    -(fenceFrom + fenceTo) / 2,
-    terrace.front - 0.1,
-    (fenceTo - fenceFrom) / 2 + 0.05,
-    0.05,
-  ),
-  rect(
-    (fenceFrom + fenceTo) / 2,
-    terrace.front - 0.1,
-    (fenceTo - fenceFrom) / 2 + 0.05,
-    0.05,
-  ),
+  ...summitRocks.map(([x, z, r]) => circle(x, z, r * 1.15)),
+  ...summitTrees.map(([, x, z, s]) => circle(x, z, s * 0.34)),
   // Stone cheek walls flanking the stairs.
   rect(
     -(stairs.half + 0.13),
@@ -90,6 +81,7 @@ export const blockers: Blocker[] = [
     0.13,
     (stairs.front - terrace.front) / 2,
   ),
+  rect(office.x, office.z - office.depth / 2 - 0.5, 1, 0.48),
   // Office on its stone base, storehouse on its plinth.
   rect(
     office.x,
@@ -157,14 +149,19 @@ function blocked(x: number, z: number) {
   return false;
 }
 
-/** Inside the fences on both sides and the front, short of the open back edge. */
+/** The open lawn extends to the natural bank, with clearance at the cliff. */
 function inBounds(x: number, z: number) {
-  return Math.abs(x) < 6.02 - 0.04 - BODY && z < 6.02 - 0.04 - BODY && z > -6.0;
+  if (z < terrace.front && Math.abs(x) < terrace.half) {
+    if (z < terrace.back + 0.22)
+      return z > lookout.end + 0.28 && Math.abs(x) < lookout.half - 0.3;
+    return Math.abs(x) < terrace.half - 0.25;
+  }
+  return onSummit(x, z, 0.65) && !nearWater(x, z, 0.54);
 }
 
 /** Walking surface height, including the stone steps the visuals carve. */
 export function surfaceAt(x: number, z: number) {
-  if (Math.abs(x) < stairs.half && z > terrace.front && z < stairs.front) {
+  if (Math.abs(x) < stairs.half && z >= terrace.front && z <= stairs.front) {
     const steps = stairs.steps - 1,
       tread = (stairs.front - terrace.front) / steps,
       rise = terrace.top / (steps + 1);
@@ -174,8 +171,8 @@ export function surfaceAt(x: number, z: number) {
   return groundAt(x, z);
 }
 
-const size = Math.ceil((plinth.half * 2) / CELL);
-const origin = -plinth.half;
+const origin = -12.8;
+const size = Math.ceil((11 - origin) / CELL);
 const heights = new Float32Array(size * size);
 const open = new Uint8Array(size * size);
 const cellX = (i: number) => origin + ((i % size) + 0.5) * CELL;
@@ -189,7 +186,8 @@ for (let i = 0; i < open.length; i++) {
   const x = cellX(i),
     z = cellZ(i);
   heights[i] = surfaceAt(x, z);
-  open[i] = inBounds(x, z) && !blocked(x, z) ? 1 : 0;
+  if (!inBounds(x, z)) continue;
+  open[i] = !blocked(x, z) ? 1 : 0;
 }
 // Keep her body clear of drops too: no standing pressed into the terrace wall.
 {

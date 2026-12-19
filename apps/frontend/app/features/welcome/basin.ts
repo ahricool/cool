@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { noiseGlsl, waterColor, waterGlsl } from './landscape';
+import { noiseGlsl, waterColor, waterGlsl } from './water';
 import { temizuya } from './layout';
 import { palette, type SharedUniforms } from './toon';
 

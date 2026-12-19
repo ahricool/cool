@@ -1,9 +1,8 @@
-/**
- * One source of truth for the miniature's composition. The front (+z) courtyard
- * is low and open; the hall terrace, mound and trees rise towards the back.
- */
-export const plinth = { half: 6.3, radius: 0.34, bottom: -1.25 };
-export const terrace = { top: 0.72, front: -0.45, back: -6.05, half: 3.75 };
+import { nearWater, onSummit } from './summit';
+/** The shrine court stays at zero above the valley floor. */
+export const valley = { floor: -30, bottom: -34, radius: 145 };
+export const lookout = { half: 1.85, end: -9.75 };
+export const terrace = { top: 0.72, front: -0.45, back: -7.85, half: 3.75 };
 export const hall = { x: 0, z: -3.95, floor: 1.42, width: 3.7, depth: 2.4 };
 export const stairs = { half: 0.82, front: 0.85, steps: 5 };
 export const path = { half: 0.78, start: 0.85, end: 6.25, top: 0.07 };
@@ -17,11 +16,8 @@ export const office = {
   depth: 2.9,
 };
 export const mound = { x: -4.65, z: -4.45, top: 0.95 };
-/** Flat meadow the plinth rests on; the stone base sinks slightly into it. */
-export const meadow = { y: plinth.bottom + 0.08, radius: 90 };
-
 export const sakuraTrees = [
-  { x: -4.55, z: -4.4, y: mound.top, scale: 1.18 },
+  { x: -4.55, z: -4.4, y: mound.top, scale: 1.9 },
   { x: 4.95, z: 4.65, y: 0, scale: 0.78 },
 ];
 
@@ -29,8 +25,8 @@ export const sakuraTrees = [
 export const lanterns = [
   { x: -1.75, z: 2.55, base: 0, y: 0.88 },
   { x: 1.75, z: 2.55, base: 0, y: 0.88 },
-  { x: -2.45, z: -1.0, base: terrace.top, y: terrace.top + 0.88 },
-  { x: 2.45, z: -1.0, base: terrace.top, y: terrace.top + 0.88 },
+  { x: -2.45, z: -1.55, base: terrace.top, y: terrace.top + 0.88 },
+  { x: 2.45, z: -1.55, base: terrace.top, y: terrace.top + 0.88 },
 ];
 
 export const temizuya = { x: -3.95, z: 3.35 };
@@ -38,9 +34,9 @@ export const emaRack = { x: 3.15, z: 1.55 };
 export const omikuji = { x: 4.55, z: 2.75 };
 export const noticeBoard = { x: 2.85, z: 5.55 };
 /** Front canopy (kōhai) posts carry the bell above the offering box. */
-export const canopy = { half: 0.95, z: -1.15, top: 2.95 };
+export const canopy = { half: 0.95, z: -1.46, top: 2.95 };
 export const bellRope = { x: 0, z: -0.84, top: 2.42, bottom: 1.05 };
-export const offeringBox = { x: 0, z: -1.3 };
+export const offeringBox = { x: 0, z: -1.52 };
 export const storehouse = { x: -5.0, z: -1.75 };
 
 export type CatPose = 'sit' | 'loaf' | 'curl' | 'sprawl' | 'stretch';
@@ -85,27 +81,49 @@ export const roamSpots: [number, number][] = [
   [-3.6, 1.45],
 ];
 
+// A worn gravel bed fades into grass along a scalloped, rounded outline.
+// Use the same radial function to lay the stones and to place feet and petals.
+export const court = {
+  x: (gravel.minX + gravel.maxX) / 2,
+  z: (gravel.minZ + gravel.maxZ) / 2,
+  rx: (gravel.maxX - gravel.minX) / 2,
+  rz: (gravel.maxZ - gravel.minZ) / 2,
+};
+export function courtRadius(angle: number) {
+  const round = Math.pow(Math.cos(angle) ** 4 + Math.sin(angle) ** 4, -0.25);
+  return (
+    round *
+    (0.96 +
+      0.046 * Math.sin(5 * angle + 0.4) +
+      0.032 * Math.cos(8 * angle) +
+      0.018 * Math.sin(13 * angle))
+  );
+}
+function onGravel(x: number, z: number, margin = 0) {
+  const u = (x - court.x) / (court.rx + margin),
+    v = (z - court.z) / (court.rz + margin);
+  return Math.hypot(u, v) < courtRadius(Math.atan2(v, u));
+}
+
 /** Height of the walkable surface. Paving and gravel sit slightly proud of the grass. */
 export function groundAt(x: number, z: number) {
-  if (z < terrace.front && Math.abs(x) < terrace.half) return terrace.top;
+  if (
+    z < terrace.front &&
+    Math.abs(x) < terrace.half &&
+    (z >= terrace.back || (z >= lookout.end && Math.abs(x) < lookout.half))
+  )
+    return terrace.top;
   if (Math.abs(x) < path.half && z > path.start && z < path.end)
     return path.top;
-  if (x > gravel.minX && x < gravel.maxX && z > gravel.minZ && z < gravel.maxZ)
-    return 0.035;
+  if (onGravel(x, z)) return 0.035;
   return 0;
 }
 
 /** Open lawn where grass and wild flowers may grow. */
 export function isLawn(x: number, z: number) {
-  if (Math.abs(x) > 6.15 || Math.abs(z) > 6.15) return false;
+  if (!onSummit(x, z, 0.19) || nearWater(x, z, 0.21)) return false;
   if (z < terrace.front && Math.abs(x) < terrace.half + 0.05) return false;
-  if (
-    x > gravel.minX - 0.1 &&
-    x < gravel.maxX + 0.1 &&
-    z > gravel.minZ - 0.1 &&
-    z < gravel.maxZ + 0.1
-  )
-    return false;
+  if (onGravel(x, z, 0.06)) return false;
   if (Math.abs(x) < path.half + 0.1 && z > path.start) return false;
   if (
     Math.abs(x - office.x) < office.width / 2 + 0.3 &&

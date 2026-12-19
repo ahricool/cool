@@ -6,10 +6,10 @@ import { seeded, ToonBuilder, type SharedUniforms } from './toon';
  * The sun and moon cross the backdrop the default camera looks at: up from
  * behind the left ridges, low over the hall, down behind the right ridges,
  * moving left to right like the sunlight. `back` points away from the
- * camera across the plinth and `right` along the screen.
+ * camera across the mountain and `right` along the screen.
  */
-const back = new THREE.Vector3(-0.58, 0, -0.81);
-const right = new THREE.Vector3(0.81, 0, -0.58);
+const back = new THREE.Vector3(-0.35, 0, -0.94);
+const right = new THREE.Vector3(0.94, 0, -0.35);
 /** Half the sweep either side of the hall, and the highest climb, in radians. */
 const SWEEP = 0.95;
 const CLIMB = 0.3;
@@ -59,7 +59,7 @@ export function createSky(
         varying vec3 direction;
         void main() {
           direction = normalize(position);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position = projectionMatrix * vec4(mat3(viewMatrix)*position, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         uniform vec3 top;
@@ -79,9 +79,9 @@ export function createSky(
         void main() {
           vec3 d = normalize(direction);
           float h = d.y;
-          // Zenith blue to a warm cream horizon, then a pink mist on the ground.
-          vec3 color = mix(horizon, top, smoothstep(0.06, 0.6, h));
-          color = mix(mist, color, smoothstep(-0.03, 0.1, h));
+          // Blue fades to warm pink mist over the valley.
+          vec3 color = mix(horizon, top, smoothstep(-0.12, 0.38, h));
+          color = mix(mist, color, smoothstep(-0.22, 0.02, h));
           // Warm sky round the sun, lingering a while after it sets.
           float s = dot(d, sun);
           float glow = pow(max(s, 0.0), 6.0) * smoothstep(-0.12, 0.04, sun.y);
@@ -153,12 +153,23 @@ export function createSky(
   const count = mobile ? 6 : 10;
   for (let i = 0; i < count; i++) {
     const a = (i / count) * Math.PI * 2 + random() * 0.4;
-    const r = 50 + random() * 8;
+    const r = 66 + random() * 8;
     puffs(
       Math.cos(a) * r,
       14 + random() * 7,
       Math.sin(a) * r,
       1.6 + random() * 1.1,
+    );
+  }
+  // Low banks of mist drift well below the temple, leaving the summit clear.
+  for (let i = 0; i < 23; i++) {
+    const a = i * 2.4,
+      r = 49 + random() * 11;
+    puffs(
+      Math.cos(a) * r,
+      -16 + random() * 5,
+      Math.sin(a) * r,
+      1.35 + random() * 1.95,
     );
   }
   const clouds = b.build(shared, ramp, { castShadow: false });
@@ -170,8 +181,25 @@ export function createSky(
     if (
       object instanceof THREE.Mesh &&
       object.material instanceof THREE.MeshToonMaterial
-    )
-      cloudPaint.push(object.material);
+    ) {
+      // These are distant clouds. Fade a bank before it crosses the camera on
+      // an orbit from the summit down to the foot of the mountain.
+      const material = object.material;
+      const compile = material.onBeforeCompile;
+      material.transparent = true;
+      material.customProgramCacheKey = () => 'welcome-distant-clouds';
+      material.onBeforeCompile = (shader, renderer) => {
+        compile.call(material, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `
+          diffuseColor.a *= smoothstep(32.,51.,length(vViewPosition));
+          if(diffuseColor.a<.01) discard;
+          #include <opaque_fragment>`,
+        );
+      };
+      cloudPaint.push(material);
+    }
   });
   root.add(clouds);
 
