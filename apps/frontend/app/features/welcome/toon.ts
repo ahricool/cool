@@ -38,6 +38,12 @@ export const palette = {
   mapleDeep: 0x9e2a32,
   pine: 0x3d8f66,
   pineLight: 0x62b276,
+  barkRidge: 0x854c4a,
+  twig: 0x673437,
+  cherryShade: 0xc46c9b,
+  cherryRose: 0xed86b0,
+  petalTip: 0xffedf2,
+  pollen: 0xffcf78,
   blossom: 0xffbfd5,
   blossomLight: 0xffdde9,
   blossomDeep: 0xf79abb,
@@ -53,14 +59,28 @@ export const palette = {
   // Late-summer meadow, shrubs and far mountains around the plinth.
   meadow: 0xa8d06a,
   meadowDry: 0xd3cf6e,
-  meadowDeep: 0x86bf5c,
+  meadowDeep: 0xa2df7b,
   shrubAmber: 0xdc9b4c,
   shrubOlive: 0xb0c75e,
   shrubGreen: 0x72b158,
   shrubDeep: 0x5c9a52,
   shrubLight: 0x94c866,
-  mountain: 0x6b8d7f,
-  mountainFar: 0x8a9db3,
+  // Sandstone in sunlight. The cliff shader adds blue skylight in shade.
+  crag: 0xc4ad91,
+  granite: 0xe1cdae,
+  slate: 0x8284a0,
+  strata: 0xd5bea0,
+  cliffGrass: 0x91d674,
+  cliffBrush: 0x54d5cd,
+  cliffLeaf: 0x338c9e,
+  cliffTip: 0x98e9bf,
+  heather: 0xa589e2,
+  heatherShade: 0x6168b2,
+  flowerTip: 0xf1b6df,
+  outcrop: 0xa69aab,
+  forest: 0x396768,
+  mountain: 0x577da1,
+  mountainFar: 0x779ebf,
   // Courtyard cats.
   catGinger: 0xf4a259,
   catCream: 0xfff1de,
@@ -81,9 +101,14 @@ const swaying = new Set<Tone>([
   'mapleDeep',
   'pine',
   'pineLight',
+  'twig',
   'blossom',
   'blossomLight',
   'blossomDeep',
+  'cherryShade',
+  'cherryRose',
+  'petalTip',
+  'pollen',
 ]);
 /** Emissive tones keep their own material so lanterns can glow and flicker. */
 const glowing = new Set<Tone>(['glow', 'lantern', 'shoji']);
@@ -95,6 +120,10 @@ const blossoms = new Set<Tone>([
   'blossomLight',
   'blossomDeep',
   'blossomPaint',
+  'cherryShade',
+  'cherryRose',
+  'petalTip',
+  'pollen',
 ]);
 
 export interface SharedUniforms {
@@ -324,6 +353,18 @@ export class ToonBuilder {
   private readonly matrix = new THREE.Matrix4();
   private readonly quaternion = new THREE.Quaternion();
   private readonly euler = new THREE.Euler();
+  private parentMatrix?: THREE.Matrix4;
+
+  /** Bake a model's local coordinates into the shared world-space batches. */
+  withTransform(matrix: THREE.Matrix4, draw: () => void) {
+    const parent = this.parentMatrix;
+    this.parentMatrix = parent ? parent.clone().multiply(matrix) : matrix;
+    try {
+      draw();
+    } finally {
+      this.parentMatrix = parent;
+    }
+  }
 
   part(
     geometry: THREE.BufferGeometry,
@@ -342,13 +383,15 @@ export class ToonBuilder {
     const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone();
     geometry.dispose();
     for (const name of Object.keys(piece.attributes))
-      if (name !== 'position' && name !== 'normal') piece.deleteAttribute(name);
+      if (name !== 'position' && name !== 'normal' && name !== 'cliffFace')
+        piece.deleteAttribute(name);
     if (!piece.getAttribute('normal')) piece.computeVertexNormals();
     this.matrix.compose(
       new THREE.Vector3(x, y, z),
       this.quaternion.setFromEuler(this.euler.set(...rotation)),
       new THREE.Vector3(...scale),
     );
+    if (this.parentMatrix) this.matrix.premultiply(this.parentMatrix);
     piece.applyMatrix4(this.matrix);
     const count = piece.getAttribute('position').count;
     if (dangle)
@@ -364,11 +407,13 @@ export class ToonBuilder {
       : !still && swaying.has(tone)
         ? 'sway'
         : 'still';
-    const fill = glowing.has(tone)
-      ? `${motion}|${tone}`
-      : blossoms.has(tone)
-        ? `${motion}|blossom`
-        : motion;
+    const fill = piece.hasAttribute('cliffFace')
+      ? 'still|cliff'
+      : glowing.has(tone)
+        ? `${motion}|${tone}`
+        : blossoms.has(tone)
+          ? `${motion}|blossom`
+          : motion;
     paint(piece, new THREE.Color(palette[tone]));
     (this.fills.get(fill) ?? this.fills.set(fill, []).get(fill)!).push(piece);
     if (outline) {
@@ -497,8 +542,11 @@ export class ToonBuilder {
       return merged;
     };
     for (const [key, pieces] of this.fills) {
-      const [motion, tone] = key.split('|') as [Motion, Tone | undefined];
-      const lit = tone && glowing.has(tone);
+      const [motion, tone] = key.split('|') as [
+        Motion,
+        Tone | 'cliff' | undefined,
+      ];
+      const lit = tone && tone !== 'cliff' && glowing.has(tone);
       const mesh = new THREE.Mesh(
         merge(pieces),
         toonMaterial(

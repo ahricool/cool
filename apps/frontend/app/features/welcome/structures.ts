@@ -26,7 +26,12 @@ function frame(b: ToonBuilder, ox: number, oy: number, oz: number, ry = 0) {
     x: number,
     y: number,
     z: number,
-    { rotation = [0, 0, 0], scale = [1, 1, 1], outline, still }: PartOptions = {},
+    {
+      rotation = [0, 0, 0],
+      scale = [1, 1, 1],
+      outline,
+      still,
+    }: PartOptions = {},
   ) => {
     geometry.applyMatrix4(
       matrix.compose(
@@ -114,7 +119,7 @@ export function curvedRoof(b: ToonBuilder, spec: RoofSpec) {
   const back = slope(spec.back, spec.backDrop, 0.1).map(
     ([u, v]) => [-u, v] as [number, number],
   );
-  const top = [...back.reverse(), ...front.slice(1)];
+  const top = [...[...back].reverse(), ...front.slice(1)];
   const extrude = (points: [number, number][], depth: number) => {
     const shape = new THREE.Shape(
       points.map(([u, v]) => new THREE.Vector2(u, v)),
@@ -169,7 +174,7 @@ export function curvedRoof(b: ToonBuilder, spec: RoofSpec) {
       .map(([u, v]) => [u, v - thickness] as [number, number]);
     for (const side of [-1, 1])
       local.put(
-        extrude([[from, base], [to, base], ...underside.reverse()], 0.06),
+        extrude([[from, base], [to, base], ...[...underside].reverse()], 0.06),
         'white',
         side * half,
         0,
@@ -348,7 +353,7 @@ function scatterRoofFoliage(
   ];
 
   // Valid slope segment indices avoiding the central ridge cap and extreme eave tips,
-  // strongly favouring the courtyard-facing slope so foliage is visible from the front.
+  // keeping windblown leaves on both slopes when seen from behind.
   const mid = Math.floor(top.length / 2);
   const courtyardNegativeU = Math.abs(spec.ry ?? 0) > 1;
   const segments: { seg: number; slopeWeight: number }[] = [];
@@ -358,7 +363,7 @@ function scatterRoofFoliage(
     const nearEave = s <= 5 || s >= top.length - 6;
     segments.push({
       seg: s,
-      slopeWeight: (onFront ? 5.5 : 0.45) * (nearEave ? 1.35 : 1.0),
+      slopeWeight: (onFront ? 1.25 : 1) * (nearEave ? 1.35 : 1.0),
     });
   }
   if (!segments.length || courses < 2) return;
@@ -441,13 +446,13 @@ function scatterRoofFoliage(
         0.78,
       );
       const x =
-        -spec.width / 2 + ((chosen.valley + valleyOffset) * spec.width) / courses;
+        -spec.width / 2 +
+        ((chosen.valley + valleyOffset) * spec.width) / courses;
       const lift = 0.008 + (order % 6) * 0.001;
       const y = v + Math.cos(theta) * lift;
       const z = u - Math.sin(theta) * lift;
 
-      const isSakura =
-        chosen.kind === 'sakura' ? rand() < 0.86 : rand() < 0.22;
+      const isSakura = chosen.kind === 'sakura' ? rand() < 0.86 : rand() < 0.22;
       const tone = isSakura
         ? petalTones[Math.floor(rand() * petalTones.length)]!
         : chosen.kind === 'maple'
@@ -471,7 +476,7 @@ function scatterRoofFoliage(
   }
 }
 
-function railing(
+export function railing(
   b: ToonBuilder,
   points: [number, number][],
   floor: number,
@@ -619,6 +624,54 @@ export function buildHall(b: ToonBuilder) {
   for (const px of [-W / 2, -0.62, 0.62, W / 2])
     b.box(0.24, 0.1, 0.3, 'woodLight', x + px, F + 1.98, front + 0.06);
 
+  // Enclose the rear veranda, with a raised sill, transoms and exposed joists.
+  b.box(W + 0.9, 0.12, 0.48, 'wood', x, F - 0.06, back - 0.3);
+  railing(
+    b,
+    [
+      [x - W / 2 - 0.4, back + 0.05],
+      [x - W / 2 - 0.4, back - 0.48],
+      [x + W / 2 + 0.4, back - 0.48],
+      [x + W / 2 + 0.4, back + 0.05],
+    ],
+    F,
+  );
+  for (const px of [-2.22, -0.62, 0.62, 2.22]) {
+    b.box(0.145, F - T, 0.145, 'woodDark', px, (T + F) / 2, back - 0.39);
+    b.slab(0.29, 0.29, 0.21, T + 0.21, 'stoneDark', px, back - 0.39);
+    b.box(0.24, 0.1, 0.33, 'woodLight', px, F + 1.91, back - 0.09);
+  }
+  for (let i = 0; i < 15; i++) {
+    const px = x - W / 2 + 0.125 + i * 0.247;
+    b.box(
+      0.238,
+      0.54,
+      0.06,
+      i % 2 ? 'wood' : 'woodLight',
+      px,
+      F + 0.34,
+      back - 0.035,
+      { outline: false },
+    );
+    b.box(0.07, 0.09, 0.53, 'redDark', px, F + 1.816, back - 0.19);
+  }
+  for (const dx of [-1.24, 0, 1.24]) {
+    lattice(
+      b,
+      x + dx,
+      F + 1.01,
+      back - 0.047,
+      1.05,
+      0.69,
+      'shoji',
+      'woodDark',
+      6,
+      3,
+      Math.PI,
+    );
+    b.box(1.12, 0.07, 0.17, 'red', x + dx, F + 0.61, back - 0.06);
+    b.box(1.12, 0.08, 0.15, 'woodDark', x + dx, F + 1.39, back - 0.06);
+  }
   // Front bays: lattice doors at the centre, shitomido panels either side.
   lattice(
     b,
@@ -869,6 +922,78 @@ export function buildOffice(b: ToonBuilder) {
       b.box(0.11, 1.45, 0.11, 'wood', x + (side * W) / 2, F + 0.72, z + pz);
   b.box(W + 0.12, 0.12, D + 0.12, 'wood', x, F + 1.36, z);
   b.box(W + 0.12, 0.08, D + 0.12, 'woodDark', x, F + 0.04, z);
+  // Service door beside the firewood at the back of the office.
+  const back = z - D / 2;
+  lattice(
+    b,
+    x - 0.49,
+    F + 0.62,
+    back - 0.05,
+    0.8,
+    1.1,
+    'wood',
+    'woodDark',
+    5,
+    3,
+    Math.PI,
+  );
+  b.ball(0.045, 'gold', x - 0.78, F + 0.57, back - 0.12);
+  for (let i = 0; i < 4; i++)
+    b.box(
+      0.91,
+      0.15,
+      0.23,
+      'stoneLight',
+      x - 0.49,
+      F - 0.075 - i * 0.15,
+      back - 0.12 - i * 0.21,
+    );
+  lattice(
+    b,
+    x + 0.49,
+    F + 0.82,
+    z - D / 2 - 0.035,
+    0.8,
+    0.59,
+    'shoji',
+    'woodDark',
+    4,
+    3,
+    Math.PI,
+  );
+  for (const dz of [-0.72, 0.72])
+    lattice(
+      b,
+      x + W / 2 + 0.04,
+      F + 0.82,
+      z + dz,
+      0.9,
+      0.59,
+      'shoji',
+      'woodDark',
+      4,
+      3,
+      Math.PI / 2,
+    );
+  for (let i = 6; i < 12; i++)
+    b.box(
+      0.156,
+      0.44,
+      0.05,
+      i % 2 ? 'wood' : 'woodLight',
+      x - 0.91 + i * 0.166,
+      F + 0.26,
+      z - D / 2 - 0.035,
+    );
+  for (let i = 0; i < 8; i++) {
+    const row = Math.floor(i / 4);
+    b.beam(
+      [x + 0.12, 0.105 + row * 0.2, z - D / 2 - 0.17 - (i % 4) * 0.19],
+      [x + 0.92, 0.105 + row * 0.2, z - D / 2 - 0.17 - (i % 4) * 0.19],
+      0.099,
+      'bark',
+    );
+  }
   // Shoji sliding doors on the front, windows facing the main hall.
   for (const side of [-1, 1])
     lattice(
@@ -984,6 +1109,60 @@ export function buildStorehouse(b: ToonBuilder) {
         z,
         { outline: false, rotation: [side * 0.4, 0, 0] },
       );
+  for (const side of [-1, 1]) {
+    lattice(
+      b,
+      x + side * 0.75,
+      1.1,
+      z,
+      0.71,
+      0.32,
+      'woodDark',
+      'woodLight',
+      5,
+      2,
+      (side * Math.PI) / 2,
+    );
+    for (const dz of [-0.73, 0.73])
+      b.box(0.09, 1.22, 0.09, 'wood', x + side * 0.716, 0.87, z + dz);
+    for (let i = 0; i < 6; i++) {
+      for (const slope of [-1, 1]) {
+        b.box(
+          0.03,
+          0.025,
+          0.37,
+          'white',
+          x + side * 0.75,
+          0.47,
+          z - 0.62 + i * 0.25,
+          { rotation: [slope * 0.76, 0, 0], outline: false },
+        );
+        b.box(
+          0.37,
+          0.025,
+          0.03,
+          'white',
+          x - 0.62 + i * 0.25,
+          0.47,
+          z + side * 0.77,
+          { rotation: [0, 0, slope * 0.76], outline: false },
+        );
+      }
+    }
+  }
+  lattice(
+    b,
+    x,
+    1.11,
+    z - 0.78,
+    0.86,
+    0.38,
+    'woodDark',
+    'woodLight',
+    6,
+    2,
+    Math.PI,
+  );
   b.box(0.62, 0.86, 0.06, 'woodDark', x, 0.72, z + 0.76);
   b.box(0.68, 0.06, 0.08, 'gold', x, 1.18, z + 0.78);
   b.ball(0.035, 'gold', x + 0.12, 0.74, z + 0.8);
@@ -1119,7 +1298,7 @@ export function buildLantern(
   b.ball(0.07, 'stone', x, base + 1.18, z, [1, 1.3, 1]);
 }
 
-function smallGable(
+export function smallGable(
   b: ToonBuilder,
   x: number,
   y: number,
@@ -1295,55 +1474,4 @@ export function buildNoticeBoard(b: ToonBuilder) {
   ] as const)
     local.box(w, h, 0.02, tone, px, py, 0.06);
   smallGable(b, x, 1.42, z, 1.35, 0.5, ry);
-}
-
-/** Wooden fence along the courtyard edges, open at the path. */
-export function fence(
-  b: ToonBuilder,
-  from: [number, number],
-  to: [number, number],
-) {
-  const [x0, z0] = from,
-    [x1, z1] = to;
-  const length = Math.hypot(x1 - x0, z1 - z0);
-  const posts = Math.max(1, Math.round(length / 0.62));
-  for (let i = 0; i <= posts; i++) {
-    const t = i / posts;
-    const px = x0 + (x1 - x0) * t,
-      pz = z0 + (z1 - z0) * t;
-    b.box(0.08, 0.5, 0.08, 'woodDark', px, 0.25, pz);
-    b.box(0.11, 0.04, 0.11, 'roofEdge', px, 0.52, pz, { outline: false });
-  }
-  for (const y of [0.38, 0.18])
-    b.beam([x0, y, z0], [x1, y, z1], 0.028, 'wood', 0.028, {
-      outline: y > 0.3,
-    });
-}
-
-/** Red tamagaki along the terrace edge, broken by the stone stairs. */
-export function terraceFence(
-  b: ToonBuilder,
-  from: number,
-  to: number,
-  z: number,
-) {
-  const posts = Math.round(Math.abs(to - from) / 0.45);
-  for (let i = 0; i <= posts; i++) {
-    const px = from + ((to - from) * i) / posts;
-    b.box(0.08, 0.46, 0.08, 'red', px, terrace.top + 0.23, z);
-    b.box(0.1, 0.05, 0.1, 'roofEdge', px, terrace.top + 0.48, z, {
-      outline: false,
-    });
-  }
-  for (const y of [0.4, 0.15])
-    b.box(
-      Math.abs(to - from),
-      0.05,
-      0.05,
-      'red',
-      (from + to) / 2,
-      terrace.top + y,
-      z,
-      { outline: y > 0.3 },
-    );
 }

@@ -49,17 +49,17 @@ export function daylightAt(hour: number, wet = 0) {
     ambientIntensity: 1.15 + day * 0.4,
     moonIntensity: (1 - day) * 0.75,
     lampIntensity: (1 - day) * 2.4,
-    // Three bands: pale blue zenith, warm cream horizon, a pink mist at ground level.
+    // Clear blue daylight cools the distant ridges. Dusk warms the horizon.
     skyTop: color(0x0f1a3e)
-      .lerp(color(0x74c0f0), day)
+      .lerp(color(0x468fde), day)
       .lerp(color(0x6d76d0), dusk * 0.75)
       .lerp(overcast, veil * 0.55),
     skyHorizon: color(0x2b3c78)
-      .lerp(color(0xf8e8cc), day)
+      .lerp(color(0x91e2fa), day)
       .lerp(color(0xffa58c), dusk)
       .lerp(color(0xc9d0da), veil * 0.5),
     skyMist: color(0x3a3a72)
-      .lerp(color(0xffd8e2), day)
+      .lerp(color(0xbbe7f4), day)
       .lerp(color(0xff9fb0), dusk * 0.85)
       .lerp(color(0xc8c6d2), veil * 0.6),
     /** Faint self-light on blossoms once the sun is down. */
@@ -84,18 +84,21 @@ export function createDaylight(
 ) {
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  // Include both peaks and the valley floor in the same sunlight as the
+  // courtyard. Keep enough texels on the shrine for small eaves and posts.
+  sun.shadow.mapSize.set(shadowMapSize * 2, shadowMapSize * 2);
   Object.assign(sun.shadow.camera, {
-    left: -10,
-    right: 10,
-    top: 10,
-    bottom: -10,
-    near: 0.5,
-    far: 55,
+    left: -22,
+    right: 32,
+    top: 25,
+    bottom: -45,
+    near: -28,
+    far: 72,
   });
-  sun.shadow.normalBias = 0.03;
-  sun.shadow.bias = -0.0004;
-  sun.shadow.radius = 2;
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.bias = -0.00014;
+  sun.shadow.radius = 1.45;
   const sky = new THREE.HemisphereLight();
   const moon = new THREE.DirectionalLight(0x9db8ff, 0);
   moon.position.set(6, 10, -5);

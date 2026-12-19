@@ -1,34 +1,49 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import {
+  ankleHeight,
+  gestureAt,
+  legSolver,
+  footPath,
+  type Gesture,
+} from './sparkle-motion';
+import { surfaceAt } from './walk';
 import type { SharedUniforms } from './toon';
 
 /**
- * Official Sparkle model (miHoYo; MMD edit by 神帝宇), converted from PMX to
- * GLB for local preview only: its licence forbids redistribution, so the file
- * stays out of Git and the pixel standee remains the fallback.
+ * Official Sparkle model (miHoYo, MMD edit by 神帝宇), converted from PMX to
+ * GLB for local preview only. Its licence forbids redistribution.
  */
 export const sparkleModelUrl = '/models/sparkle.glb';
 
-/** Standing height in scene units, close to the pixel standee. */
+/** Standing height in scene units. */
 const HEIGHT = 1.35;
 /** Ink hull width in model units (the PMX is about 18 units tall). */
-const INK = 0.075;
-/** Self-lit share of the albedo, saturation boost after lighting, and a
- *  contrast curve that deepens midtones so she doesn't read as washed out. */
-const LIFT = 0.05;
-const SATURATION = 1.8;
-const CONTRAST = 1.3;
-/** Eye, mouth, expression and inner cloth layers stay free of ink lines. */
-const unlined = new Set([
-  '表情',
+const INK = 0.037;
+const faceParts = new Set([
+  '脸',
+  '眉毛',
   '眼睛',
   '眼睛1',
   '眼白',
+  '表情',
+  '口腔',
   '牙齿',
   '舌头',
-  '口腔',
-  '眉毛',
+]);
+/** Eye, mouth, expression and inner cloth layers stay free of ink lines. */
+const unlined = new Set([
+  ...faceParts,
+  '面具饰',
+  '头饰带',
+  '脖饰铁',
+  '指甲',
+  '腰饰球1',
+  '衣饰',
+  '袖子饰',
+  '手套饰',
+  '腿饰',
   '腰饰球',
   '腰饰球2',
   // Inner cloth layers sit just under their outer layer; their hulls would
@@ -38,12 +53,11 @@ const unlined = new Set([
   '头饰内侧',
 ]);
 
-export type Mood = 'calm' | 'happy' | 'smug';
+export type Mood = 'calm' | 'happy';
 /** Expression morphs per mood; the GLB only carries these few. */
 const moods: Record<Mood, Record<string, number>> = {
   calm: { にこり: 0.35, 笑い: 0, にやり２: 0 },
   happy: { にこり: 0.6, 笑い: 0.85, にやり２: 0 },
-  smug: { にこり: 0.15, 笑い: 0.2, にやり２: 0.9 },
 };
 
 export interface ModelPose {
@@ -56,6 +70,8 @@ export interface ModelPose {
   walk: number;
   /** Walk cycle phase in radians. */
   stride: number;
+  /** Distance along the route to the final stop. */
+  remaining: number;
   /** Seconds, drives breathing and glances. */
   time: number;
   blink: number;
@@ -64,6 +80,9 @@ export interface ModelPose {
   /** Small eye darts on top of `look`, radians. */
   gaze: number;
   mood: Mood;
+  gesture: Gesture;
+  gestureTime: number;
+  gestureWeight: number;
 }
 
 /**
@@ -72,11 +91,82 @@ export interface ModelPose {
  * the hair ribbon rolls about its length (radians, sign mirrored per side).
  */
 const TAIL_KEYS = [
-  [0, 0.26, -0.24, -0.15],
-  [0.32, 0.17, -0.32, -0.32],
-  [0.68, 0.05, -0.14, -0.42],
-  [1, -0.16, 0.14, -0.3],
+  [0, 0.19, -0.19, -0.09],
+  [0.26, 0.09, -0.22, -0.12],
+  [0.54, 0.24, -0.5, -0.18],
+  [0.72, 0.27, -0.35, -0.24],
+  [0.82, -0.01, 0.18, -0.21],
+  [1, -0.78, 0.93, -0.13],
 ] as const;
+
+/**
+ * Shape the locks in bind space once. Use the same bone weights as the skin
+ * so the rounded shoulder section flows into the separated tips. The ink
+ * hull shares the geometry, and the ribbon, bangs and scalp stay untouched.
+ */
+function shapeTail(
+  hair: THREE.SkinnedMesh,
+  chain: string[],
+  points: THREE.Vector3[],
+  frames: THREE.Quaternion[],
+  directions: THREE.Vector3[],
+) {
+  const sections = new Map<
+    number,
+    {
+      center: THREE.Vector3;
+      width: THREE.Vector3;
+      depth: THREE.Vector3;
+      x: number;
+      z: number;
+    }
+  >();
+  for (let i = 1; i < directions.length; i++) {
+    const index = hair.skeleton.bones.findIndex(
+      (bone) => bone.name === chain[i],
+    );
+    const t = i / (chain.length - 1);
+    const neck =
+      THREE.MathUtils.smoothstep(t, 0.05, 0.3) *
+      (1 - THREE.MathUtils.smoothstep(t, 0.32, 0.68));
+    const ends = THREE.MathUtils.smoothstep(t, 0.42, 0.7);
+    const inverse = frames[i]!.clone().invert();
+    const axis = directions[i]!;
+    const depth = new THREE.Vector3()
+      .crossVectors(axis, new THREE.Vector3(1, 0, 0))
+      .normalize();
+    const width = new THREE.Vector3().crossVectors(depth, axis);
+    sections.set(index, {
+      center: points[i]!,
+      width: width.applyQuaternion(inverse),
+      depth: depth.applyQuaternion(inverse),
+      x: 0.22 * neck - 0.15 * ends,
+      z: 0.61 * neck + 0.25 * ends,
+    });
+  }
+  const position = hair.geometry.getAttribute('position');
+  const skinIndex = hair.geometry.getAttribute('skinIndex');
+  const skinWeight = hair.geometry.getAttribute('skinWeight');
+  const vertex = new THREE.Vector3(),
+    offset = new THREE.Vector3(),
+    delta = new THREE.Vector3();
+  for (let i = 0; i < position.count; i++) {
+    vertex.fromBufferAttribute(position, i);
+    delta.set(0, 0, 0);
+    for (let j = 0; j < 4; j++) {
+      const weight = skinWeight.getComponent(i, j);
+      if (!weight) continue;
+      const section = sections.get(skinIndex.getComponent(i, j));
+      if (!section) continue;
+      const { center, width, depth, x, z } = section;
+      offset.subVectors(vertex, center);
+      delta.addScaledVector(width, weight * x * offset.dot(width));
+      delta.addScaledVector(depth, weight * z * offset.dot(depth));
+    }
+    vertex.add(delta);
+    position.setXYZ(i, vertex.x, vertex.y, vertex.z);
+  }
+}
 
 export async function loadSparkleModel(
   shared: SharedUniforms,
@@ -106,7 +196,7 @@ export async function loadSparkleModel(
   // Plum ink hull: the same skinned geometry pushed out along its normals.
   const ink = new THREE.MeshBasicMaterial({
     name: 'sparkle-ink',
-    color: 0x3a2433,
+    color: 0x502633,
     side: THREE.BackSide,
   });
   ink.onBeforeCompile = (shader) => {
@@ -128,6 +218,7 @@ export async function loadSparkleModel(
     const material = new THREE.MeshToonMaterial({
       name: source.name,
       map: source.map,
+      color: source.color,
       gradientMap: ramp,
       transparent: source.transparent,
       opacity: source.opacity,
@@ -135,19 +226,35 @@ export async function loadSparkleModel(
       side: source.side,
       depthWrite: source.depthWrite,
     });
-    // Lift shadows slightly by the surface's own colour, then push saturation
-    // and contrast so she reads as vividly as the painted scene.
+    // Original cel colour curve for lacquer, fabric, hair and gold. Keep
+    // softer fill on the skin and face to avoid harsh shadows under the fringe.
+    const isHair = source.name === '头发';
+    const face = faceParts.has(source.name);
+    const skin = source.name === '皮肤';
+    const fill = face ? 0.69 : skin ? 0.56 : 0;
     material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
+      shader.uniforms.dayInk = shared.ink;
+      shader.fragmentShader = (
+        'uniform float dayInk;\n' + shader.fragmentShader
+      ).replace(
         '#include <opaque_fragment>',
-        `outgoingLight += diffuseColor.rgb * ${LIFT.toFixed(2)};
-        float luma = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
-        outgoingLight = max(mix(vec3(luma), outgoingLight, ${SATURATION.toFixed(2)}), 0.0);
-        outgoingLight = pow(outgoingLight, vec3(${CONTRAST.toFixed(2)}));
+        `vec3 paint = diffuseColor.rgb * mix(vec3(.36,.40,.63), vec3(1.0,.93,.92),smoothstep(.55,1.,dayInk));
+        outgoingLight = mix(outgoingLight + diffuseColor.rgb * .05, paint, ${fill.toFixed(2)});
+        float luma = dot(outgoingLight, vec3(.2126,.7152,.0722));
+        outgoingLight = max(mix(vec3(luma),outgoingLight, ${fill ? '1.45' : '1.8'}),0.);
+        outgoingLight = pow(outgoingLight, vec3(${fill ? '1.12' : '1.3'}));
+        ${
+          isHair
+            ? `float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
+        outgoingLight += vec3(.033,.012,.018) * edge * edge * dayInk;`
+            : ''
+        }
         #include <opaque_fragment>`,
       );
     };
-    material.customProgramCacheKey = () => 'sparkle-model';
+    material.customProgramCacheKey = () =>
+      isHair ? 'sparkle-hair' : 'sparkle-' + fill;
+    if (source.map) source.map.anisotropy = 4;
     // Only the colour map carries over; anything else the GLB attached goes now.
     for (const value of Object.values(source))
       if (value instanceof THREE.Texture && value !== source.map)
@@ -158,7 +265,7 @@ export async function loadSparkleModel(
     // She casts into the sun's shadow map; world.ts refreshes it only while
     // she moves, a dozen times a second at most.
     part.castShadow = true;
-    part.receiveShadow = true;
+    part.receiveShadow = !face;
     if (unlined.has(material.name)) continue;
     const outline = new THREE.SkinnedMesh(part.geometry, ink);
     outline.name = 'sparkle-outline';
@@ -189,6 +296,7 @@ export async function loadSparkleModel(
   const centerRest = center?.position.clone() ?? new THREE.Vector3();
   const unit = 1 / figure.scale.x;
   const euler = new THREE.Euler();
+  const aimEuler = new THREE.Euler();
   const delta = new THREE.Quaternion();
   const inverse = new THREE.Quaternion();
   /** Rotates a bone by `rotation` given in model space. */
@@ -250,7 +358,7 @@ export async function loadSparkleModel(
     const from = figure.worldToLocal(a.getWorldPosition(new THREE.Vector3()));
     const to = figure.worldToLocal(b.getWorldPosition(new THREE.Vector3()));
     const rest = to.sub(from).normalize();
-    const target = new THREE.Vector3(side * 0.85, -1, -0.42).normalize();
+    const target = new THREE.Vector3(side * 0.64, -1, -0.32).normalize();
     rotate(rootName, new THREE.Quaternion().setFromUnitVectors(rest, target));
   }
 
@@ -309,8 +417,8 @@ export async function loadSparkleModel(
           Number(a.slice(prefix.length).split('_')[0]) -
           Number(b.slice(prefix.length).split('_')[0]),
       );
-    const upper = new THREE.Vector3(-side * 0.06, -1, -0.38).normalize();
-    const lower = new THREE.Vector3(side * 0.12, -1, 0.01).normalize();
+    const upper = new THREE.Vector3(-side * 0.025, -1, -0.33).normalize();
+    const lower = new THREE.Vector3(side * 0.19, -1, 0.02).normalize();
     const a = bones.get(chain[0]!)?.bone,
       b = bones.get(chain[chain.length - 1]!)?.bone;
     if (!a || !b) return [];
@@ -330,7 +438,17 @@ export async function loadSparkleModel(
       1 / bends.length,
     );
     const droop = aim.clone().invert().multiply(step).multiply(aim);
-    return [{ root: chain[0]!, shoulder, aim, droop, bends }];
+    return [
+      {
+        root: chain[0]!,
+        shoulder,
+        aim,
+        droop,
+        bends,
+        side,
+        lag: new Spring(40, 7),
+      },
+    ];
   });
   const parent = new THREE.Quaternion();
   const trail = new THREE.Quaternion();
@@ -354,6 +472,9 @@ export async function loadSparkleModel(
   // The chain is laid along a calm hang instead (out past the shoulders and
   // falling well behind her back, as on the official model), and damped
   // springs bend it on top so the hair lags, overshoots and settles.
+  const hair = parts.find(
+    (part) => (part.material as THREE.Material).name === '头发',
+  );
   const tails = (
     [
       ['zb_', 1],
@@ -425,6 +546,14 @@ export async function loadSparkleModel(
     );
     // The tip bone has no segment of its own and simply follows.
     frames.push(frames[frames.length - 1]!.clone());
+    if (hair)
+      shapeTail(
+        hair,
+        chain,
+        points,
+        frames,
+        shape.map((segment) => segment.target),
+      );
     const aims = frames.map((frame, i) =>
       i === 0 ? frame : frames[i - 1]!.clone().invert().multiply(frame),
     );
@@ -437,6 +566,54 @@ export async function loadSparkleModel(
       twist: new Spring(18, 3),
     };
   });
+  // Measure the actual skinned leg chains before the first pose.
+  const localPoint = (bone: THREE.Bone) =>
+    root.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
+  const legs = (['左', '右'] as const).map((side, i) => {
+    const hip = bones.get(side + '足D')!.bone;
+    const knee = bones.get(side + 'ひざD')!.bone;
+    const ankle = bones.get(side + '足首D')!.bone;
+    const solve = legSolver(
+      localPoint(hip),
+      localPoint(knee),
+      localPoint(ankle),
+    );
+    return {
+      side,
+      sign: i === 0 ? 1 : -1,
+      hip,
+      solve,
+      floor: new Spring(310, 32),
+    };
+  });
+  const ankleTarget = new THREE.Vector3();
+  const sole = new THREE.Quaternion();
+  const pelvis = new THREE.Quaternion();
+  // Short panels ring the hips in bind order. Blend adjacent thigh motion
+  // across the front seam rather than letting a lifted knee pierce the fabric.
+  const panels = Array.from({ length: 22 }, (_, i) => {
+    const angle = (i * Math.PI) / 11;
+    return { name: 'qz_0_' + i, side: Math.sin(angle), front: Math.cos(angle) };
+  });
+  const bends: [number, number] = [0, 0];
+  const hand = bones.get('左中指１')?.bone;
+  const petalShape = new THREE.Shape();
+  petalShape.moveTo(0, -0.034);
+  petalShape.bezierCurveTo(-0.035, -0.008, -0.026, 0.044, 0, 0.021);
+  petalShape.bezierCurveTo(0.026, 0.044, 0.035, -0.008, 0, -0.034);
+  const blossom = new THREE.Mesh(
+    new THREE.ShapeGeometry(petalShape),
+    new THREE.MeshToonMaterial({
+      color: 0xff8fbf,
+      emissive: 0x632332,
+      side: THREE.DoubleSide,
+      gradientMap: ramp,
+    }),
+  );
+  blossom.name = 'sparkle-petal';
+  blossom.visible = false;
+  root.add(blossom);
+  const belt = new Spring(46, 6);
   let lastTime = 0,
     lastYaw = 0,
     initialized = false;
@@ -484,7 +661,7 @@ export async function loadSparkleModel(
       const dt = Math.min(0.1, Math.max(0, p.time - lastTime));
       lastTime = p.time;
       const yawRate =
-        dt > 0
+        initialized && dt > 0
           ? Math.atan2(Math.sin(p.yaw - lastYaw), Math.cos(p.yaw - lastYaw)) /
             dt
           : 0;
@@ -492,23 +669,31 @@ export async function loadSparkleModel(
       root.position.set(p.x, p.y, p.z);
       root.rotation.y = p.yaw;
 
+      const action = gestureAt(p.gesture, p.gestureTime, p.gestureWeight);
+      const { laugh, petal, chuckle, palm } = action;
       const breath = Math.sin(p.time * 2.1);
+      const look = p.look * (1 - laugh - petal) + 0.51 * petal - 0.09 * laugh;
       // One gait cycle per 2π: the left leg leads while sin(stride) > 0.
       const swing = Math.sin(p.stride) * p.walk;
       const strideCos = Math.cos(p.stride) * p.walk;
       // Weight rests with a soft contrapposto bias and drifts gently while she stands.
       const shift =
-        (0.28 + Math.sin(p.time * 0.32 * Math.PI * 2) * 0.82) * (1 - p.walk);
+        (0.22 + Math.sin(p.time * 1.23) * 0.58 - 0.5 * petal) * (1 - p.walk);
       // In model space (+x left, +y up, +z forward), +y rotation brings the
       // right (-x) side forward (+z) and the left (+x) side back (-z).
       // When the left leg steps forward (swing > 0), the pelvis turns -y to
       // advance the left hip, while the chest counter-rotates +y with the right arm.
       const hipYaw = -swing * 0.1 - shift * 0.03;
       const hipRoll = strideCos * 0.055 + shift * 0.038;
-      const chestYaw = swing * 0.115 + shift * 0.025;
+      const chestYaw =
+        swing * 0.115 + shift * 0.025 + 0.14 * petal + 0.09 * laugh;
       // Light, buoyant bounce per step and gentle hip sway over the supporting foot.
-      const bob = (Math.cos(p.stride * 2 - 0.22) - 0.85) * p.walk * 0.013;
-      const swayX = -strideCos * 0.02 + shift * 0.012;
+      const bob =
+        -0.004 -
+        (0.007 - 0.01 * Math.cos(p.stride * 2 - 0.22)) * p.walk -
+        0.005 * laugh +
+        0.003 * chuckle;
+      const swayX = -strideCos * 0.02 + shift * 0.017;
       if (center)
         center.position.set(
           centerRest.x + swayX * unit,
@@ -516,33 +701,39 @@ export async function loadSparkleModel(
           centerRest.z,
         );
       // Slight lumbar arch and lifted chest give a poised, girlish S-curve silhouette.
-      turn(
-        '下半身',
-        -0.028 * (1 - p.walk) - 0.018 * p.walk,
-        hipYaw,
-        hipRoll,
-      );
+      pelvis.setFromEuler(euler.set(-0.02, hipYaw, hipRoll));
+      rotate('下半身', pelvis);
       turn(
         '上半身',
-        -0.022 * (1 - p.walk) + 0.032 * p.walk,
+        -0.022 * (1 - p.walk) +
+          0.032 * p.walk +
+          0.046 * laugh +
+          0.021 * chuckle,
         chestYaw * 0.65,
         -hipRoll * 0.65,
       );
 
       if (!initialized) {
         initialized = true;
-        neckLookSpring.value = p.look;
-        headLookSpring.value = p.look;
+        neckLookSpring.value = look;
+        headLookSpring.value = look;
         eyeGazeSpring.value = p.gaze;
       }
-      const neckLook = neckLookSpring.step(p.look, dt);
+      const neckLook = neckLookSpring.step(look, dt);
       const headLook = headLookSpring.step(neckLook, dt);
       const eyeGaze = eyeGazeSpring.step(p.gaze, dt);
       // Chin dips slightly along a natural arc while the head swings between glances.
-      const turnArcDip = Math.min(0.045, Math.abs(neckLookSpring.velocity) * 0.045);
+      const turnArcDip = Math.min(
+        0.045,
+        Math.abs(neckLookSpring.velocity) * 0.045,
+      );
       const pitchTarget =
         -0.02 +
         turnArcDip +
+        0.09 * laugh +
+        0.035 * chuckle +
+        0.35 * palm -
+        0.12 * petal +
         Math.abs(headLook) * 0.022 -
         Math.cos(p.time * 2.1) * 0.01 * (1 - p.walk);
       const headPitch = headPitchSpring.step(pitchTarget, dt);
@@ -559,6 +750,8 @@ export async function loadSparkleModel(
         idleTiltWave +
         walkTiltWave +
         shift * 0.03 +
+        0.11 * laugh +
+        0.055 * petal +
         hipRoll * 0.4;
       const headTilt = headTiltSpring.step(tiltTarget, dt);
 
@@ -584,14 +777,14 @@ export async function loadSparkleModel(
       );
       // Eyes lead the head: they reach the glance target first and settle as the head arrives.
       const headYawTotal = neckLook * 0.22 + headLook * 0.3;
-      const eyeLead = p.look * 0.52 - headYawTotal;
+      const eyeLead = look * 0.52 - headYawTotal;
       const eyeYaw = THREE.MathUtils.clamp(
         headYawTotal * 0.45 + eyeLead * 0.65 + eyeGaze,
         -0.3,
         0.3,
       );
-      turn('左目', -headPitch * 0.2, eyeYaw, 0);
-      turn('右目', -headPitch * 0.2, eyeYaw, 0);
+      turn('左目', 0.14 * palm - headPitch * 0.2, eyeYaw, 0);
+      turn('右目', 0.14 * palm - headPitch * 0.2, eyeYaw, 0);
 
       // Collarbones subtly follow the arm swing and breathing lift.
       turn('左肩', 0, -swing * 0.045, -0.015 * (1 + breath * 0.3));
@@ -599,7 +792,7 @@ export async function loadSparkleModel(
 
       // Arms hang close to the waist from the A-pose at the shoulder, tucking
       // gently inward as they swing with softly bent elbows for a dainty silhouette.
-      const down = 0.64 + breath * 0.008;
+      const down = 0.565 + breath * 0.012;
       const armPose = (phase: number, sign: 1 | -1) => {
         const s = Math.sin(p.stride + phase - 0.16) * p.walk;
         // s < 0 swings the downward arm forward (+z); s > 0 swings it back (-z).
@@ -626,12 +819,46 @@ export async function loadSparkleModel(
           0.18 * (1 - p.walk) +
           (0.27 - foreWave * 0.12 - Math.cos(foreAngle * 2) * 0.025) * p.walk;
         const elbowInward =
-          0.11 * (1 - p.walk) +
-          (0.16 + Math.max(0, -s) * 0.08) * p.walk;
+          0.11 * (1 - p.walk) + (0.16 + Math.max(0, -s) * 0.08) * p.walk;
         const wristFlex =
           -0.04 * (1 - p.walk) +
           Math.sin(p.stride + phase - 0.75) * 0.07 * p.walk;
-        return { shoulder, elbowBend, elbowInward, wristFlex, swing: s };
+        // Convert the forearm to an absolute direction before blending. This
+        // keeps the hand on its arc even when the elbow folds past 90 degrees.
+        const forearm = new THREE.Quaternion()
+          .setFromEuler(
+            euler.set(-elbowBend, -sign * 0.04, -sign * elbowInward),
+          )
+          .multiply(shoulder);
+        const wrist = new THREE.Quaternion().setFromEuler(
+          euler.set(wristFlex, -sign * 0.05, -sign * 0.06),
+        );
+        const weight = sign > 0 ? petal : laugh;
+        if (weight > 0) {
+          // Bring the bind-pose arm down first, then raise it in the plane
+          // of the gesture. The forearm always travels in front of the torso.
+          const aim = (pitch: number, spread: number, twist = 0) =>
+            new THREE.Quaternion()
+              .setFromEuler(aimEuler.set(-pitch, 0, sign * spread, 'ZXY'))
+              .multiply(
+                delta.setFromEuler(
+                  aimEuler.set(0, sign * twist, -sign * 0.92, 'YXZ'),
+                ),
+              );
+          if (laugh) {
+            shoulder.slerp(aim(0.5, 0.21), laugh);
+            forearm.slerp(aim(2.98, 0.35 * laugh, -0.94 * laugh), laugh);
+            wrist.slerp(delta.setFromEuler(euler.set(0.04, 0.12, 0.24)), laugh);
+          } else {
+            shoulder.slerp(aim(0.62, 0.43), petal);
+            forearm.slerp(aim(1.94, 0.25, -1.32), petal);
+            wrist.slerp(
+              delta.setFromEuler(euler.set(0.04, 0.14, -0.25 * palm)),
+              petal,
+            );
+          }
+        }
+        return { shoulder, forearm, wrist, swing: s, weight };
       };
       const leftArm = armPose(0, 1);
       const rightArm = armPose(Math.PI, -1);
@@ -639,11 +866,23 @@ export async function loadSparkleModel(
         左肩C: leftArm.shoulder,
         右肩C: rightArm.shoulder,
       };
-      const curl = 0.32 + p.walk * 0.06;
+
       rotate('左肩C', shoulders.左肩C);
       rotate('右肩C', shoulders.右肩C);
+      const pendant = belt.step(
+        -0.078 * yawRate + 0.09 * swing + 0.05 * breath,
+        dt,
+      );
+      turn('beltE_00_JNT', -0.04 * p.walk, 0, pendant);
+      turn('BellA_01_JNT', -0.042 * breath - 0.06 * chuckle, 0, pendant * 0.62);
       for (const hem of backSkirt) {
-        trail.setFromEuler(euler.set(p.walk * 0.08, 0, 0));
+        trail.setFromEuler(
+          euler.set(
+            p.walk * 0.15 + 0.018 * breath,
+            pendant * 0.24,
+            pendant * 0.37,
+          ),
+        );
         rotate(hem.root, trail.multiply(hem.aim));
       }
       // Cancel the shoulder turn above each long sleeve tail, then hang it
@@ -651,11 +890,15 @@ export async function loadSparkleModel(
       for (const sleeve of sleeves) {
         const arm = sleeve.shoulder === '左肩C' ? leftArm : rightArm;
         parent.copy(shoulders[sleeve.shoulder]);
+        const lag = sleeve.lag.step(
+          p.walk * 0.16 - arm.swing * 0.15 + arm.weight * 0.37 + 0.027 * breath,
+          dt,
+        );
         trail.setFromEuler(
           euler.set(
-            p.walk * 0.15 + Math.max(0, -arm.swing) * 0.1 - arm.swing * 0.06,
-            0,
-            0,
+            lag,
+            pendant * 0.29,
+            pendant * 0.53 + sleeve.side * (0.016 * breath - 0.13 * arm.weight),
           ),
         );
         rotate(
@@ -672,27 +915,18 @@ export async function loadSparkleModel(
       ] as const) {
         rotate(
           `${side}ひじ`,
-          parent
-            .copy(arm.shoulder)
-            .invert()
-            .multiply(
-              delta.setFromEuler(
-                euler.set(
-                  -arm.elbowBend,
-                  -sign * 0.04,
-                  -sign * arm.elbowInward,
-                ),
-              ),
-            )
-            .multiply(arm.shoulder),
+          parent.copy(arm.shoulder).invert().multiply(arm.forearm),
         );
-        turn(`${side}手首`, arm.wristFlex, -sign * 0.05, -sign * 0.06);
+        rotate(`${side}手首`, arm.wrist);
+        const curl =
+          (0.32 + p.walk * 0.06) * (1 - arm.weight) +
+          arm.weight * (sign > 0 ? 0.055 : 0.23);
         // Fingers fold towards the palm, fanning from index to pinky.
         for (const [finger, scale] of fingers)
           [0.45, 0.9, 0.68].forEach((share, i) =>
             turn(
               `${side}${finger}${'１２３'[i]}`,
-              0,
+              i === 0 ? arm.weight * (scale - 1) * 1.06 : 0,
               0,
               -sign * curl * share * scale,
             ),
@@ -701,38 +935,62 @@ export async function loadSparkleModel(
         turn(`${side}親指２`, 0, sign * curl * 0.36, 0);
       }
 
-      // Legs: the skin follows the MMD "D" bones (their link to 足/ひざ/足首
-      // is an MMD-only constraint), so drive those directly. Gently adducted
-      // thighs and a slight inward knee turn create a feminine, youthful line
-      // both in contrapposto standing and along a narrow walking track.
-      for (const [side, phase, sign] of [
-        ['左', 0, 1],
-        ['右', Math.PI, -1],
-      ] as const) {
-        const s = p.stride + phase;
-        const sin1 = Math.sin(s);
-        // Slightly fuller forward reach than back extension, with smooth C∞ velocity.
-        const hip = (-sin1 * 0.29 + Math.cos(s * 2) * 0.03 - 0.02) * p.walk;
-        // Relaxed contrapposto knee bend on the unweighted leg while standing.
-        const rest = Math.max(0, -sign * shift) * 0.15;
-        // Smooth raised wave peaking in mid-swing (s ≈ 0.15) plus stance cushion.
-        const swingBell = 0.5 + 0.5 * Math.cos(s - 0.18);
-        const knee =
-          (swingBell * swingBell * 0.58 + 0.035) * p.walk + rest;
-        // Push down at toe-off (s ≈ -1.1), lift toes during swing (s ≈ +0.9).
-        const ankle =
-          -(hip + knee) * 0.72 + Math.sin(s - 0.9) * 0.12 * p.walk;
-        // Feminine inward thigh adduction and subtle inward knee rotation.
-        const adduction = -sign * (0.036 + 0.026 * p.walk);
-        const inwardTurn = -sign * (0.072 * (1 - p.walk) + 0.042 * p.walk);
-        turn(
-          `${side}足D`,
-          hip - rest * 0.58,
-          inwardTurn,
-          adduction,
+      // A blossom spirals onto the hand, rests briefly and blows away.
+      const t = p.gestureTime;
+      blossom.visible =
+        p.gesture === 'petal' && p.gestureWeight > 0 && t > 0.15 && t < 3.22;
+      if (blossom.visible && hand) {
+        const fall = 1 - THREE.MathUtils.smoothstep(t, 0.2, 1.55);
+        const fly = THREE.MathUtils.smoothstep(t, 1.99, 3.22);
+        const atHand =
+          THREE.MathUtils.smoothstep(t, 0.98, 1.48) *
+          (1 - THREE.MathUtils.smoothstep(t, 2, 2.18));
+        blossom.position.set(0.18, 0.95, 0.28).lerp(localPoint(hand), atHand);
+        blossom.position.x += 0.145 * fall * Math.sin(t * 6.3) + fly * 0.37;
+        blossom.position.y += 0.02 + fall * 0.63 + fly * (0.44 - 0.78 * fly);
+        blossom.position.z += 0.085 * fall * Math.cos(t * 5) + fly * 0.14;
+        blossom.rotation.set(-1.1 + fall * 8 + fly * 6, 0.53 * fly, t * 1.65);
+        blossom.scale.setScalar(
+          p.gestureWeight * Math.min(1, (t - 0.15) * 3, (3.22 - t) * 4),
         );
-        turn(`${side}ひざD`, knee, 0, 0);
-        turn(`${side}足首D`, ankle, -inwardTurn * 0.35, -adduction * 0.65);
+      }
+      // The MMD D-chain drives the rendered legs. Sample the surface at
+      // each ankle separately so the two feet can occupy adjacent treads.
+      for (const leg of legs) {
+        const { side, sign } = leg;
+        const path = footPath(
+          p.stride + (sign < 0 ? Math.PI : 0),
+          p.walk,
+          sign,
+          p.remaining,
+        );
+        const x = p.x + path.x * Math.cos(p.yaw) + path.z * Math.sin(p.yaw);
+        const z = p.z + path.z * Math.cos(p.yaw) - path.x * Math.sin(p.yaw);
+        const floor = leg.floor.step(
+          THREE.MathUtils.clamp(surfaceAt(x, z) - p.y, -0.155, 0.155),
+          dt,
+        );
+        ankleTarget.set(path.x, ankleHeight + path.lift + floor, path.z);
+        sole.setFromEuler(aimEuler.set(path.pitch, path.yaw, 0, 'YXZ'));
+        const angles = leg.solve(
+          localPoint(leg.hip),
+          ankleTarget,
+          pelvis,
+          sole,
+        );
+        bends[sign === 1 ? 0 : 1] = euler.setFromQuaternion(angles.upper).x;
+        rotate(side + '足D', angles.upper);
+        rotate(side + 'ひざD', angles.lower);
+        rotate(side + '足首D', angles.foot);
+      }
+      for (const panel of panels) {
+        const left = THREE.MathUtils.smoothstep(panel.side, -0.44, 0.44);
+        const bend = THREE.MathUtils.lerp(bends[1], bends[0], left);
+        const front = THREE.MathUtils.smoothstep(panel.front, -0.32, 0.48);
+        const flare =
+          front * Math.min(-0.045, bend * 0.87 - 0.04) +
+          (1 - front) * Math.max(0.045, bend * 0.86 + 0.045);
+        turn(panel.name, flare, 0, panel.side * (0.045 + Math.abs(bend) * 0.1));
       }
       // Ease the face towards the mood rather than snapping between them.
       const ease = Math.min(1, dt * 6);
@@ -753,14 +1011,17 @@ export async function loadSparkleModel(
           Math.sin(p.time * 2.9 + phase * 2) * 0.08;
         // Walking trails them back and each step bounces them.
         const trail = tail.trail.step(
-          p.walk * 0.3 + Math.cos(p.stride * 2) * p.walk * 0.2 + breeze * 0.3,
+          p.walk * 0.23 +
+            Math.cos(p.stride * 2) * p.walk * 0.095 +
+            breeze * 0.24 +
+            0.12 * chuckle,
           dt,
         );
         const headTurnRate = yawRate + neckLookSpring.velocity * 0.45;
         const lift = tail.lift.step(
           breeze * 0.5 +
             Math.abs(swing) * 0.2 -
-            headTurnRate * tail.side * 0.12 -
+            headTurnRate * tail.side * 0.065 -
             headTilt * tail.side * 0.18,
           dt,
         );

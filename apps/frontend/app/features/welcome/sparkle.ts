@@ -1,23 +1,24 @@
 import * as THREE from 'three';
 import type { Daylight } from './daylight';
 import { groundAt, roamSpots, terrace } from './layout';
+import { stepLength, walkSpeed, type Gesture } from './sparkle-motion';
 import type { SparkleModel } from './sparkle-model';
 import { seeded } from './toon';
 import { canStand, randomSpot, routeBetween, surfaceAt } from './walk';
 
-/** Soft disc for the contact blob; red channel is the alpha map. */
+/** Soft disc for the contact blob; Three.js samples the green channel for alpha. */
 function softDisc() {
   const size = 64;
-  const data = new Uint8Array(size * size);
+  const data = new Uint8Array(size * size * 2);
   const mid = (size - 1) / 2;
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const r = Math.hypot(x - mid, y - mid) / mid;
-      data[y * size + x] = Math.round(
+      data[(y * size + x) * 2 + 1] = Math.round(
         255 * (1 - THREE.MathUtils.smoothstep(r, 0.35, 1)),
       );
     }
-  const texture = new THREE.DataTexture(data, size, size, THREE.RedFormat);
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGFormat);
   texture.needsUpdate = true;
   return texture;
 }
@@ -142,8 +143,9 @@ export function createSparkle(mobile: boolean) {
   let model: SparkleModel | undefined;
   let phase: Phase = 'idle';
   let elapsed = 0,
-    idleFor = 2.5,
+    idleFor = 3.8,
     stride = 0,
+    remaining = 0,
     stepping = 0,
     blinkIn = 1.2,
     blinkTime = -1,
@@ -154,6 +156,9 @@ export function createSparkle(mobile: boolean) {
     lookTimer = 0,
     // A visitor picked this spot: linger there before wandering on.
     summoned = false;
+  let gesture: Gesture = 'petal';
+  let gestureTime = 0;
+  let fade = 1;
   const heading = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
 
   /** Somewhere new anywhere she can reach, usually a short stroll away. */
@@ -163,10 +168,25 @@ export function createSparkle(mobile: boolean) {
     route = routeBetween(position.x, position.y, goal.x, goal.z);
   }
   function enter(next: Phase) {
+    if (next === 'walk') {
+      if (stepping < 0.01) stride = 0;
+      remaining = 0;
+      let x = position.x,
+        z = position.y;
+      for (const point of route) {
+        remaining += Math.hypot(point.x - x, point.z - z);
+        ({ x, z } = point);
+      }
+    } else remaining = 0;
     phase = next;
     elapsed = 0;
     if (next === 'idle') {
-      idleFor = summoned ? 10 + random() * 3 : 2.4 + random() * 2.6;
+      idleFor = summoned ? 10 + random() * 3 : 3.35 + random() * 2.6;
+      const choice = random();
+      gesture =
+        summoned || choice < 0.34 ? 'rest' : choice < 0.67 ? 'petal' : 'laugh';
+      gestureTime = 0;
+      fade = 1;
       summoned = false;
     }
   }
@@ -195,10 +215,16 @@ export function createSparkle(mobile: boolean) {
       blob.visible = true;
     },
     update(dt: number, time: number, light: Daylight) {
+      if (phase === 'idle' && !model) return;
       elapsed += dt;
+      // Finish a gesture smoothly if a click interrupts it.
+      if (phase === 'walk') fade = Math.max(0, fade - dt / 0.36);
+      gestureTime += dt;
       // Ease in and out of the stride rather than snapping between poses.
-      stepping += ((phase === 'walk' ? 1 : 0) - stepping) * Math.min(1, dt * 7);
+
       if (phase === 'idle') {
+        stepping *= Math.exp(-dt * 9);
+        if (position.y < -7.85) heading.set(0, 0, -1);
         if (elapsed > idleFor) {
           chooseRoute();
           if (route.length) enter('walk');
@@ -210,19 +236,34 @@ export function createSparkle(mobile: boolean) {
           dz = to.z - position.y,
           distance = Math.hypot(dx, dz);
         faceTowards(to.x, to.z);
-        const pace = 0.58 * (0.35 + 0.65 * stepping);
+        const angle = Math.atan2(heading.x, heading.z) - yaw;
+        const alignment = THREE.MathUtils.smoothstep(
+          Math.cos(angle),
+          -0.2,
+          0.85,
+        );
+        const braking =
+          route.length === 1 ? Math.min(1, Math.sqrt(distance / 0.21)) : 1;
+        stepping += (alignment * braking - stepping) * (1 - Math.exp(-dt * 10));
+        // Move slightly faster as weight transfers, easing over the supporting
+        // foot. Phase still follows distance so the planted foot stays put.
+        const pace =
+          walkSpeed *
+          stepping *
+          (1 -
+            0.045 * Math.cos(2 * stride - 0.22) +
+            0.024 * Math.sin(time * 1.42));
         const step = Math.min(distance, pace * dt);
         if (distance > 1e-4) {
           position.x += (dx / distance) * step;
           position.y += (dz / distance) * step;
         }
-        const previous = Math.floor(stride);
-        // About 0.85 gait cycles a second, scaled with her eased pace.
-        stride += dt * 3.35 * (0.4 + 0.6 * stepping);
-        // Each footfall nudges the petals under her feet.
-        if (Math.floor(stride) !== previous && Math.floor(stride) % 2 === 0)
+        const previous = Math.floor(stride / Math.PI + 0.5);
+        remaining = Math.max(0, remaining - step);
+        stride += (step * Math.PI) / stepLength;
+        if (Math.floor(stride / Math.PI + 0.5) !== previous)
           litter.scatter(position.x, position.y, 0.32, 0.45);
-        if (distance < 0.02) {
+        if (distance - step < 0.002) {
           route.shift();
           if (!route.length) enter('idle');
         }
@@ -245,12 +286,16 @@ export function createSparkle(mobile: boolean) {
         Math.sin(target - yaw),
         Math.cos(target - yaw),
       );
-      yaw += turnError * Math.min(1, dt * 8);
+      yaw += THREE.MathUtils.clamp(
+        turnError * (1 - Math.exp(-dt * 9)),
+        -dt * 5.5,
+        dt * 5.5,
+      );
       lookTimer -= dt;
       if (phase !== 'idle') {
         // Lead softly into turns while walking, settling straight ahead on straightaways.
         look = THREE.MathUtils.clamp(turnError * 0.45, -0.32, 0.32);
-        lookTimer = Math.min(lookTimer, 0.7 + random() * 0.8);
+        lookTimer = 0.5;
       } else if (lookTimer <= 0) {
         lookTimer = 1.8 + random() * 2.6;
         // Alternate naturally between returning near center and glancing left/right.
@@ -286,12 +331,22 @@ export function createSparkle(mobile: boolean) {
         z: position.y,
         yaw,
         walk: stepping,
-        stride: stride * (Math.PI / 2),
+        stride,
+        remaining,
+        gesture,
+        gestureTime,
+        gestureWeight: THREE.MathUtils.smoothstep(fade, 0, 1),
         time,
         blink,
         look,
         gaze,
-        mood: 'calm',
+        mood:
+          gesture === 'laugh' &&
+          fade > 0.5 &&
+          gestureTime > 0.78 &&
+          gestureTime < 2.44
+            ? 'happy'
+            : 'calm',
       });
     },
   };

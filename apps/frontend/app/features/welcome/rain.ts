@@ -1,21 +1,21 @@
 import * as THREE from 'three';
-import { gravel, groundAt, obstacles } from './layout';
+import { gravel, groundAt, obstacles, valley } from './layout';
 import { seeded } from './toon';
 
 /** Drop height range and fall speed, in scene units. */
-const CEILING = 13;
+const RANGE = 13 - valley.bottom;
 const SPEED = 4.5;
 
-/** Thin light-rain streaks over the plinth, animated entirely in the shader. */
+/** Thin light-rain streaks over the mountain, animated entirely in the shader. */
 function buildStreaks(count: number) {
   const random = seeded(77);
   // Two vertices per drop share (x, z, phase); `tip` marks the trailing end.
   const drops = new Float32Array(count * 6);
   const tips = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) {
-    const x = (random() - 0.5) * 20,
-      z = (random() - 0.5) * 20,
-      phase = random() * CEILING;
+    const x = (random() - 0.5) * 56 + 6,
+      z = (random() - 0.5) * 40 + 7,
+      phase = random() * RANGE;
     drops.set([x, z, phase, x, z, phase], i * 6);
     tips[i * 2 + 1] = 1;
   }
@@ -39,7 +39,7 @@ function buildStreaks(count: number) {
         varying float vTip;
         void main() {
           vTip = tip;
-          float y = mod(position.z - time * ${SPEED.toFixed(1)}, ${CEILING.toFixed(1)}) - 1.0 + tip * 0.32;
+          float y = mod(position.z - time * ${SPEED.toFixed(1)}, ${RANGE.toFixed(1)}) + ${valley.bottom.toFixed(1)} + tip * 0.32;
           // A light breeze slants the rain towards the viewer's right.
           vec3 world = vec3(position.x - y * 0.07, y, position.y - y * 0.03);
           gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
@@ -77,7 +77,7 @@ function rippleSpot(random: () => number) {
 export function createRain(mobile: boolean) {
   const root = new THREE.Group();
   root.name = 'weather';
-  const { streaks, uniforms } = buildStreaks(mobile ? 175 : 350);
+  const { streaks, uniforms } = buildStreaks(mobile ? 750 : 1600);
   const count = 10;
   const ripples = new THREE.InstancedMesh(
     new THREE.RingGeometry(0.92, 1, 28).rotateX(-Math.PI / 2),

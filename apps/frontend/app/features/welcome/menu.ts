@@ -306,24 +306,27 @@ export function createMenuBar(
   const hourHand = hand(0.11, 0.05, 'woodDark', shared, ramp);
   const minuteHand = hand(0.16, 0.035, 'redDark', shared, ramp);
   clock.add(hourHand, minuteHand);
+  const addSun = (b: ToonBuilder) => {
+    b.ball(0.1, 'gold', 0, 0, 0, [1, 1, 0.5]);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      b.box(
+        0.04,
+        0.07,
+        0.03,
+        'gold',
+        Math.cos(a) * 0.18,
+        Math.sin(a) * 0.18,
+        0,
+        {
+          rotation: [0, 0, a - Math.PI / 2],
+          outline: false,
+        },
+      );
+    }
+  };
   const sunBuilder = new ToonBuilder();
-  sunBuilder.ball(0.1, 'gold', 0, 0, 0, [1, 1, 0.5]);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    sunBuilder.box(
-      0.04,
-      0.07,
-      0.03,
-      'gold',
-      Math.cos(a) * 0.18,
-      Math.sin(a) * 0.18,
-      0,
-      {
-        rotation: [0, 0, a - Math.PI / 2],
-        outline: false,
-      },
-    );
-  }
+  addSun(sunBuilder);
   const sunIcon = sunBuilder.build(shared, ramp, { castShadow: false });
   const moonBuilder = new ToonBuilder();
   moonBuilder.part(crescent(0.2), 'straw', 0, 0, -0.03, {
@@ -331,18 +334,14 @@ export function createMenuBar(
   });
   const moonIcon = moonBuilder.build(shared, ramp, { castShadow: false });
   let daylightIcon: Box | undefined;
-  // Weather: a cloud with the sun peeking out, or the same cloud with drops.
-  const cloud = (b: ToonBuilder) => {
-    b.ball(0.11, 'cloud', -0.08, -0.02, 0.04, [1, 0.85, 0.5]);
-    b.ball(0.13, 'cloud', 0.05, 0.03, 0.06, [1, 0.9, 0.5]);
-    b.ball(0.09, 'cloud', 0.15, -0.04, 0.05, [1, 0.85, 0.5]);
-  };
+  // Weather: a bright sun for clear skies, or a rain cloud with drops.
   const clearBuilder = new ToonBuilder();
-  clearBuilder.ball(0.1, 'gold', -0.07, 0.08, -0.04, [1, 1, 0.5]);
-  cloud(clearBuilder);
+  addSun(clearBuilder);
   const clearIcon = clearBuilder.build(shared, ramp, { castShadow: false });
   const rainBuilder = new ToonBuilder();
-  cloud(rainBuilder);
+  rainBuilder.ball(0.11, 'cloud', -0.08, -0.02, 0.04, [1, 0.85, 0.5]);
+  rainBuilder.ball(0.13, 'cloud', 0.05, 0.03, 0.06, [1, 0.9, 0.5]);
+  rainBuilder.ball(0.09, 'cloud', 0.15, -0.04, 0.05, [1, 0.85, 0.5]);
   for (const [x, y] of [
     [-0.09, -0.17],
     [0.03, -0.2],
@@ -524,7 +523,7 @@ export function createMenuBar(
     const weather = icon('weather');
     if (weather) {
       weatherIcon = true;
-      clearIcon.position.set(weather.x - 0.03, weather.y + 0.02, 0.18);
+      clearIcon.position.set(weather.x, weather.y, 0.18);
       rainIcon.position.set(weather.x - 0.03, weather.y + 0.06, 0.18);
     }
     const toggle = icon('toggle');
@@ -588,6 +587,7 @@ export function createMenuBar(
     update(time: number) {
       shared.time.value = time;
       sunIcon.rotation.z = time * 0.25;
+      clearIcon.rotation.z = time * 0.25;
       menuFlower.rotation.z = -time * 0.5;
       for (let i = 0; i < falling; i++) {
         const seed = i * 12.9898;

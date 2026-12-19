@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  addRock,
+  rockFaces,
+  type Rock,
+} from '../../apps/frontend/app/features/welcome/rock';
+import {
   createDaylight,
   daylightAt,
 } from '../../apps/frontend/app/features/welcome/daylight';
@@ -9,21 +14,49 @@ import {
   groundAt,
   isLawn,
   obstacles,
-  plinth,
+  valley,
+  lookout,
   roamSpots,
+  stairs,
   terrace,
 } from '../../apps/frontend/app/features/welcome/layout';
+import {
+  canStand,
+  routeBetween,
+  surfaceAt,
+} from '../../apps/frontend/app/features/welcome/walk';
+import {
+  bankPoint,
+  brook,
+  onSummit,
+  nearWater,
+  spring,
+  summitRocks,
+  summitTrees,
+} from '../../apps/frontend/app/features/welcome/summit';
+import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
+import {
+  ToonBuilder,
+  createRamp,
+  createSharedUniforms,
+} from '../../apps/frontend/app/features/welcome/toon';
+import {
+  fitWelcomeCamera,
+  welcomeViews,
+} from '../../apps/frontend/app/features/welcome/camera';
 import { createSparkle } from '../../apps/frontend/app/features/welcome/sparkle';
 import {
-  streamEdges,
+  cascades,
+  middlePool,
+  plungePool,
   streamGeometry,
-  streamPoints,
 } from '../../apps/frontend/app/features/welcome/stream';
 import {
   createWelcomeCamera,
   createWelcomeGarden,
   panWelcomeCamera,
   welcomeFocus,
+  welcomeCameraLimits,
   welcomePixelRatio,
 } from '../../apps/frontend/app/features/welcome/world';
 
@@ -51,8 +84,7 @@ test('welcome garden has finite geometry in toon and ink batches', () => {
   const world = createWelcomeGarden();
   try {
     assert.ok(world.children.length > 0);
-    const plinthBounds = new THREE.Box3();
-    const point = new THREE.Vector3();
+
     for (const object of world.children) {
       assert.ok(object instanceof THREE.Mesh);
       const position = object.geometry.getAttribute('position');
@@ -72,8 +104,6 @@ test('welcome garden has finite geometry in toon and ink batches', () => {
       const normal = mesh.geometry.getAttribute('normal');
       assert.equal(position.count, normal.count);
       for (let i = 0; i < position.count; i++) {
-        if (position.getY(i) < -0.4)
-          plinthBounds.expandByPoint(point.fromBufferAttribute(position, i));
         const length = Math.hypot(
           normal.getX(i),
           normal.getY(i),
@@ -83,15 +113,8 @@ test('welcome garden has finite geometry in toon and ink batches', () => {
       }
     }
     const bounds = new THREE.Box3().setFromObject(world);
-    assert.ok(bounds.min.y >= plinth.bottom - 0.05 && bounds.max.y > 4.5);
-    // The complete miniature lives on a genuinely square stone plinth.
-    for (const value of [
-      -plinthBounds.min.x,
-      plinthBounds.max.x,
-      -plinthBounds.min.z,
-      plinthBounds.max.z,
-    ])
-      assert.ok(Math.abs(value - plinth.half) < 0.02, `plinth edge ${value}`);
+    assert.ok(bounds.max.y > 7, 'old cherry rises above the roof');
+    assert.ok(bounds.min.z <= lookout.end, 'deck projects beyond rear wall');
   } finally {
     release(world);
   }
@@ -117,7 +140,7 @@ test('procedural foliage and garden details are reproducible between visits', ()
   }
 });
 
-test('initial desktop and portrait views keep the whole miniature clear of viewport edges', () => {
+test('initial desktop and portrait views keep the entire hilltop shrine clear of viewport edges', () => {
   const world = createWelcomeGarden();
   try {
     for (const [width, height] of [
@@ -151,12 +174,61 @@ test('initial desktop and portrait views keep the whole miniature clear of viewp
   }
 });
 
+test('the entrance opens on the shrine with the original summit framing', () => {
+  const camera = createWelcomeCamera(16 / 9);
+  assert.deepEqual(camera.position.toArray(), [10.8, 9.4, 31.4]);
+  assert.deepEqual(welcomeFocus.toArray(), [0, 0.88, 1.5]);
+  assert.ok(Math.abs(camera.fov - 38) < 1e-6);
+  assert.ok(
+    camera
+      .getWorldDirection(new THREE.Vector3())
+      .angleTo(welcomeFocus.clone().sub(camera.position)) < 1e-6,
+  );
+  assert.equal(camera.view?.offsetY, 0.088);
+});
+
+test('the panorama frames the shrine and plunge pool at the zoom limit', () => {
+  const [eye, target] = welcomeViews['0']!;
+  assert.equal(welcomeCameraLimits.maxDistance, 43);
+  const focus = new THREE.Vector3(...target);
+  for (const aspect of [16 / 9, 9 / 16]) {
+    const camera = createWelcomeCamera(aspect);
+    fitWelcomeCamera(camera, aspect, false);
+    camera.position
+      .set(...eye)
+      .sub(focus)
+      .clampLength(
+        welcomeCameraLimits.minDistance,
+        welcomeCameraLimits.maxDistance,
+      )
+      .add(focus);
+    camera.lookAt(focus);
+    camera.updateMatrixWorld();
+    for (const point of [
+      new THREE.Vector3(0, 6, -4),
+      new THREE.Vector3(
+        plungePool.x,
+        plungePool.y,
+        plungePool.z + plungePool.r,
+      ),
+    ]) {
+      point.project(camera);
+      assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1);
+    }
+  }
+});
+
+test('stair endpoints stay within one tread of the adjoining surfaces', () => {
+  for (const z of [terrace.front, stairs.front]) {
+    const y = surfaceAt(0, z);
+    for (const delta of [-1e-5, 1e-5])
+      assert.ok(Math.abs(surfaceAt(0, z + delta) - y) <= 0.16);
+  }
+});
+
 test('Sparkle roams open court ground and can always reach a nearby spot', () => {
   for (const [x, z] of roamSpots) {
-    assert.ok(
-      z > terrace.front + 1.2 && Math.abs(x) < plinth.half - 1,
-      `${x}, ${z}`,
-    );
+    assert.ok(z > terrace.front + 1.2 && Math.abs(x) < 5.3, `${x}, ${z}`);
     assert.ok(groundAt(x, z) < 0.1);
     assert.ok(!isLawn(x, z) || groundAt(x, z) === 0);
     for (const obstacle of obstacles)
@@ -254,39 +326,309 @@ test('Sparkle keeps a faint contact blob that casts no shadow itself', () => {
   }
 });
 
-test('the brook bends around the plinth clear of its contact shadow and stays on the meadow', () => {
-  const widths = streamPoints.map((point) => point.width);
-  // Pools and narrows, but never pinched shut.
-  assert.ok(Math.min(...widths) >= 0.55 && Math.max(...widths) > 1.6);
-  for (const { x, z, width } of streamPoints) {
-    const outside = Math.hypot(
-      Math.max(Math.abs(x) - plinth.half, 0),
-      Math.max(Math.abs(z) - plinth.half, 0),
-    );
-    assert.ok(
-      outside > 2.2 + streamEdges(width).bank,
-      `brook too close at ${x}, ${z}`,
-    );
-    assert.ok(Math.hypot(x, z) < 90);
-  }
-  const tint = new THREE.Color();
-  const geometry = streamGeometry({ water: tint, sand: tint, bank: tint });
-  try {
-    const position = geometry.getAttribute('position');
-    const flow = geometry.getAttribute('flow');
-    assert.equal(position.count, flow.count);
-    for (let i = 0; i < position.count; i++)
+test('two descending water ribbons meet their pools with continuous arc length', () => {
+  assert.equal(cascades.length, 2);
+  for (const [i, pool] of [middlePool, plungePool].entries()) {
+    const rows = cascades[i]!;
+    const [x, y, z] = rows.at(-1)!;
+    const [lipX, lipY, lipZ, width] = rows.at(-2)!;
+    assert.deepEqual([x, z, rows.at(-1)![3]], [lipX, lipZ, width]);
+    assert.ok(lipY - y > 7);
+    assert.ok(Math.hypot(x - pool.x, z - pool.z) < pool.r && y <= pool.y);
+    assert.ok(Math.abs(rows[0]![1] - (i ? middlePool.y : 0)) < 0.1);
+    const geometry = streamGeometry(rows);
+    const pos = geometry.getAttribute('position'),
+      uv = geometry.getAttribute('uv');
+    assert.equal(pos.count, uv.count);
+    for (let j = 0; j < pos.count; j++) {
       assert.ok(
-        [position.getX(i), position.getY(i), position.getZ(i)].every(
+        [pos.getX(j), pos.getY(j), pos.getZ(j), uv.getY(j)].every(
           Number.isFinite,
         ),
       );
-    // The ribbon faces up so the cel light reads it as lit ground.
-    geometry.computeVertexNormals();
-    assert.ok(geometry.getAttribute('normal').getY(0) > 0.99);
-  } finally {
+      if (j > 0) {
+        assert.ok(pos.getY(j) <= pos.getY(j - 1));
+        assert.ok(uv.getY(j) >= uv.getY(j - 1));
+      }
+    }
+    assert.ok(uv.getY(pos.count - 1) > 9);
     geometry.dispose();
   }
+});
+
+test('the spring and new planting sit on solid ground clear of the walking route', () => {
+  for (let i = 0; i < 72; i++) {
+    const { x, z } = bankPoint((i * Math.PI) / 36);
+    assert.ok(onSummit(x, z, 0.14));
+    assert.ok(!canStand(x, z));
+  }
+  assert.ok(!canStand(spring.x, spring.z));
+  assert.deepEqual(cascades[0]!.slice(0, brook.length), brook);
+  for (const [x, , z] of brook) assert.ok(!canStand(x, z));
+  for (const [, x, z] of summitTrees) {
+    assert.ok(onSummit(x, z, 0.18) && !nearWater(x, z, 0.1) && !canStand(x, z));
+  }
+  for (const [x, z] of summitRocks)
+    assert.ok(onSummit(x, z) && !canStand(x, z));
+  for (const [x, z] of [
+    [-6, 4.25],
+    [0, 7],
+    [7, 0],
+  ] as const)
+    assert.ok(routeBetween(0, 3.4, x, z).length > 0);
+});
+
+test('cliffs have distinct, repeatable shapes with watertight outward faces', () => {
+  const shapes = new Set<string>();
+  for (let x = 0; x < 16; x++) {
+    const rock: Rock = {
+      crown: [x, -2, 8],
+      foot: [x + 1, -18, 9],
+      width: 1.6,
+      depth: 1.4,
+      facing: 0.26,
+      tilt: [0.4, -0.28],
+      grass: false,
+    };
+    const faces = rockFaces(rock);
+    assert.deepEqual(rockFaces(rock), faces);
+    const points = [...new Set(faces.flat())];
+    const centre = new THREE.Vector3();
+    for (const p of points) centre.add(p);
+    centre.divideScalar(points.length);
+    const edges = new Set<string>();
+    for (const face of faces) {
+      if (!face.length) continue;
+      assert.ok(face.length >= 3);
+      const normal = THREE.Triangle.getNormal(
+        face[0]!,
+        face[1]!,
+        face[2]!,
+        new THREE.Vector3(),
+      );
+      assert.ok(normal.dot(face[0]!.clone().sub(centre)) > 0);
+      for (const [i, point] of face.entries()) {
+        const a = points.indexOf(point);
+        const b = points.indexOf(face[(i + 1) % face.length]!);
+        assert.ok(!edges.has(a + ':' + b));
+        edges.add(a + ':' + b);
+      }
+    }
+    for (const edge of edges)
+      assert.ok(edges.has(edge.split(':').reverse().join(':')));
+    shapes.add(
+      faces
+        .map((face) => face.length)
+        .filter(Boolean)
+        .sort()
+        .join(','),
+    );
+  }
+  assert.ok(shapes.size > 1);
+});
+
+test('rounded cliff edges meet the flat faces and turf without gaps or flipped triangles', () => {
+  const builder = new ToonBuilder();
+  addRock(
+    builder,
+    {
+      crown: [2, -2, 8],
+      foot: [3, -18, 9],
+      width: 1.6,
+      depth: 1.4,
+      facing: 0.26,
+      tilt: [0.4, -0.28],
+      grass: true,
+    },
+    'crag',
+  );
+  const rock = builder.build(createSharedUniforms());
+  try {
+    const edges = new Set<string>();
+    const normals = new Map<string, THREE.Vector3>();
+    let rounded = false;
+    for (const mesh of fills(rock)) {
+      const pos = mesh.geometry.getAttribute('position');
+      const normal = mesh.geometry.getAttribute('normal');
+      for (let i = 0; i < pos.count; i += 3) {
+        const triangle = new THREE.Triangle().setFromAttributeAndIndices(
+          pos,
+          i,
+          i + 1,
+          i + 2,
+        );
+        const outward = triangle.getNormal(new THREE.Vector3());
+        const points = [triangle.a, triangle.b, triangle.c];
+        for (const [j, point] of points.entries()) {
+          const n = new THREE.Vector3().fromBufferAttribute(normal, i + j);
+          assert.ok(n.dot(outward) > 0);
+          const key = point.toArray().join();
+          if (normals.has(key)) assert.deepEqual(normals.get(key), n);
+          normals.set(key, n);
+          if (j && !n.equals(normals.get(triangle.a.toArray().join())!))
+            rounded = true;
+          const edge = key + '|' + points[(j + 1) % 3]!.toArray().join();
+          assert.ok(!edges.has(edge));
+          edges.add(edge);
+        }
+      }
+    }
+    assert.ok(rounded);
+    for (const edge of edges)
+      assert.ok(edges.has(edge.split('|').reverse().join('|')));
+  } finally {
+    release(rock);
+  }
+});
+
+test('the summit stands above the valley with a waterfall and no trail lights', () => {
+  const ramp = createRamp();
+  const { root, peak } = createLandscape(createSharedUniforms(), ramp, true);
+  try {
+    const source = root.getObjectByName('summit-spring');
+    assert.ok(source instanceof THREE.Mesh);
+    const [sx, sy, sz] = cascades[0]![0]!;
+    source.updateWorldMatrix(true, false);
+    const inlet = new THREE.Raycaster(
+      new THREE.Vector3(sx, 1, sz),
+      new THREE.Vector3(0, -1, 0),
+    );
+    const pool = inlet.intersectObject(source)[0]!;
+    assert.ok(Math.abs(pool.point.y - sy) < 0.01);
+    assert.ok(root.getObjectByName('waterfall'));
+    const cliff = peak.getObjectByName('cliff');
+    assert.ok(cliff instanceof THREE.Mesh);
+    const faces = cliff.geometry.getAttribute('cliffFace');
+    assert.equal(faces.itemSize, 4);
+    assert.equal(faces.count, cliff.geometry.getAttribute('position').count);
+    assert.ok(faces.count > 0 && faces.count % 3 === 0);
+    // A planar face now fans out into one or more triangles. All triangles
+    // in a face share the same scale and weathering pattern.
+    const normals = cliff.geometry.getAttribute('normal');
+    const n = new THREE.Vector3(),
+      other = new THREE.Vector3();
+    const faceSizes = new Set<number>();
+    let size = 0;
+    for (let i = 0; i < faces.count; i += 3) {
+      assert.ok(faces.getZ(i) > 0 && Number.isFinite(faces.getZ(i)));
+      assert.ok(faces.getW(i) >= 0 && faces.getW(i) <= 1);
+      if (i && faces.getW(i) !== faces.getW(i - 3)) {
+        faceSizes.add(size);
+        size = 0;
+      }
+      if (size) {
+        assert.equal(faces.getZ(i), faces.getZ(i - 3));
+      }
+      // Only the flat centre contributes to the polygon size. The curved
+      // border shares its texture coordinates but has varying normals.
+      n.fromBufferAttribute(normals, i);
+      if (
+        n.equals(other.fromBufferAttribute(normals, i + 1)) &&
+        n.equals(other.fromBufferAttribute(normals, i + 2))
+      )
+        size++;
+      for (let k = 0; k < 3; k++) {
+        assert.ok(faces.getX(i + k) >= 0 && faces.getX(i + k) <= 1);
+        assert.ok(faces.getY(i + k) >= 0 && faces.getY(i + k) <= 1);
+        assert.equal(faces.getZ(i + k), faces.getZ(i));
+        assert.equal(faces.getW(i + k), faces.getW(i));
+      }
+    }
+    faceSizes.add(size);
+    assert.ok(
+      faceSizes.has(1) && faceSizes.has(2) && Math.max(...faceSizes) >= 3,
+    );
+    // Check the actual irregular pool meshes, including both edges of each sheet.
+    for (const [i, waterfall] of cascades.entries()) {
+      const basin = root.getObjectByName(
+        i === 0 ? 'middle-pool' : 'plunge-pool',
+      );
+      assert.ok(basin instanceof THREE.Mesh);
+      basin.updateWorldMatrix(true, false);
+      const [x, y, z, w] = waterfall.at(-2)!;
+      const bottom = waterfall.at(-1)![1];
+      for (const side of [-1, 0, 1]) {
+        const stream = new THREE.Raycaster(
+          new THREE.Vector3(x + side * w, y, z + (1 - side * side) * w * 0.16),
+          new THREE.Vector3(0, -1, 0),
+          0,
+          y - bottom - 0.4,
+        );
+        assert.equal(stream.intersectObject(cliff).length, 0);
+        stream.far = y - bottom;
+        const hit = stream.intersectObject(basin)[0];
+        assert.ok(hit && Math.abs(hit.point.y - basin.position.y) < 0.001);
+      }
+    }
+    assert.equal(root.getObjectByName('trail-lights'), undefined);
+    assert.ok(new THREE.Box3().setFromObject(peak).min.y <= valley.bottom);
+    const ground = fills(peak);
+    const ray = new THREE.Raycaster(
+      new THREE.Vector3(0, 2, 5.5),
+      new THREE.Vector3(0, -1, 0),
+    );
+    // The southern promontory extends beyond the paving, then drops away.
+    assert.equal(ray.intersectObjects(ground, false)[0]!.point.y, 0);
+    ray.ray.origin.z = 9.5;
+    assert.ok(ray.intersectObjects(ground, false)[0]!.point.y < -1);
+  } finally {
+    root.traverse((o) => {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
+    });
+    ramp.dispose();
+  }
+});
+
+test('the rear lookout connects to the torii and the former descent is off limits', () => {
+  assert.ok(canStand(0, -9));
+  assert.ok(!canStand(0, -10));
+  assert.ok(!canStand(middlePool.x, middlePool.z));
+  assert.ok(!canStand(0, 10));
+  for (const [x, z] of [
+    [0, 8.5],
+    [4.9, 8.5],
+    [10.9, -1.45],
+    [-1.3, -13.28],
+    [-14.72, 4.1],
+    [0.8, 23.3],
+  ] as const) {
+    assert.ok(!canStand(x, z));
+    assert.deepEqual(routeBetween(0, 3.4, x, z), []);
+  }
+  const waypoints = routeBetween(0, -9, 0, 5.5);
+  assert.ok(waypoints.length > 3);
+  let from = { x: 0, z: -9 };
+  let height = terrace.top;
+  for (const to of waypoints) {
+    const n = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 0.025);
+    for (let i = 1; i <= n; i++) {
+      const x = from.x + ((to.x - from.x) * i) / n,
+        z = from.z + ((to.z - from.z) * i) / n;
+      const next = surfaceAt(x, z);
+      assert.ok(
+        Math.abs(next - height) <= 0.16,
+        'unexpected height change at ' + x + ',' + z,
+      );
+      height = next;
+    }
+    from = to;
+  }
+  assert.equal(height, groundAt(0, 5.5));
+  assert.ok(routeBetween(0, 5.5, 0, -9).length);
+});
+
+test('vertical camera pan keeps the orbit offset and reaches the foot of the mountain', () => {
+  const camera = createWelcomeCamera();
+  const target = welcomeFocus.clone();
+  const offset = camera.position.clone().sub(target);
+  for (let i = 0; i < 40; i++) panWelcomeCamera(camera, target, 0, 0, 0.1, -1);
+  assert.equal(target.y, valley.floor);
+  assert.ok(camera.position.clone().sub(target).distanceTo(offset) < 1e-5);
+  assert.ok(panWelcomeCamera(camera, target, 0, 0, 0.1, 1));
+  assert.ok(target.y > valley.floor);
 });
 
 test('WASD camera pan translates camera and orbit target along horizontal heading within bounds', () => {
@@ -298,7 +640,9 @@ test('WASD camera pan translates camera and orbit target along horizontal headin
   assert.equal(panWelcomeCamera(camera, target, 1, 0, 0.1), true);
   assert.ok(target.x < welcomeFocus.x && target.z < welcomeFocus.z);
   // Camera-to-target offset is preserved so orbit distance and angle do not jump.
-  assert.ok(camera.position.clone().sub(target).distanceTo(initialOffset) < 1e-6);
+  assert.ok(
+    camera.position.clone().sub(target).distanceTo(initialOffset) < 1e-6,
+  );
 
   // D strafes right relative to the viewing direction (+X, -Z).
   const beforeRight = target.clone();
