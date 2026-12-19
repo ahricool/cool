@@ -448,6 +448,7 @@ export function mountWelcomeWorld(
     rain.setWet(wet);
     sky.setWeather(wet);
     sky.setDaylight(daylight.state);
+    menu?.setDaylight(daylight.state);
     bloomStrength = welcomeBloom(daylight.state.lampIntensity, mobile);
     landscape.setDaylight(daylight.state);
     life.setGlow(daylight.state, renderer.getPixelRatio());

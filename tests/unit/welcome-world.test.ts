@@ -35,6 +35,7 @@ import {
   summitTrees,
 } from '../../apps/frontend/app/features/welcome/summit';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
+import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
 import {
   ToonBuilder,
   createRamp,
@@ -279,6 +280,36 @@ test('solar cycle is continuous across midnight and lights the night without day
     assert.ok(Math.abs(state.sunIntensity - following.sunIntensity) < 0.2);
     assert.ok(state.sunPosition.toArray().every(Number.isFinite));
   }
+});
+
+test('ema, shared cords and white cloth follow daylight without accumulating tint', () => {
+  const scene = new THREE.Scene();
+  const wood = new THREE.MeshBasicMaterial();
+  const cord = new THREE.MeshBasicMaterial({ color: 0xbf2a4f });
+  const cloth = new THREE.MeshMatcapMaterial();
+  const icon = new THREE.MeshToonMaterial({ emissive: 0xffbbcc });
+  const geometry = new THREE.PlaneGeometry();
+  scene.add(
+    new THREE.Mesh(geometry, [wood, cord]),
+    new THREE.Mesh(geometry, [cloth, cord, icon]),
+  );
+  const setDaylight = createMenuLighting(scene);
+  const colors = [wood.color, cord.color, cloth.color, icon.emissive];
+  const original = colors.map((c) => c.clone());
+  setDaylight(daylightAt(0));
+  assert.ok(cloth.color.r < cloth.color.b && cloth.color.b < 0.6);
+  assert.ok(colors.every((color, i) => color.r < original[i]!.r));
+  const night = colors.map((c) => c.clone());
+  setDaylight(daylightAt(24));
+  assert.deepEqual(colors, night);
+  setDaylight(daylightAt(17.5));
+  assert.ok(cloth.color.r > cloth.color.b);
+  setDaylight(daylightAt(12, 1));
+  assert.ok(wood.color.r > night[0]!.r && wood.color.r < 1);
+  setDaylight(daylightAt(12));
+  assert.deepEqual(colors, original);
+  geometry.dispose();
+  for (const material of [wood, cord, cloth, icon]) material.dispose();
 });
 
 test('welcome pixel ratio stays modest so a fullscreen canvas does not shade 4K', () => {
