@@ -2,7 +2,6 @@
 const store = useSiteStore();
 const route = useRoute();
 const { t, locale, setLocale, contentLang } = useCoolI18n();
-const year = new Date().getFullYear();
 // Phones fold the masthead into one line; the menu opens the navigation.
 const menuOpen = ref(false);
 watch(
@@ -84,7 +83,7 @@ useHead(() => ({ title: store.site.title }));
         </button>
       </div>
       <p class="ury-colophon" :lang="contentLang(store.site.contentLocale)">
-        © {{ year }} {{ store.site.title }} ·
+        {{ store.site.title }} ·
         {{ store.site.author.displayName }}
       </p>
     </footer>

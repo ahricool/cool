@@ -9,7 +9,7 @@ import { createWelcomeGarden } from './garden';
 import { createGardenLife } from './life';
 import { createLandscape } from './landscape';
 import { valley } from './layout';
-import { createMenuBar } from './menu';
+import { createMenuOverlay } from './menu';
 import { createRain } from './rain';
 import type { SparkleModel } from './sparkle-model';
 import { createSparkle } from './sparkle';
@@ -57,10 +57,8 @@ export interface WelcomeWorld {
 export function mountWelcomeWorld(
   host: HTMLElement,
   unavailable: () => void,
-  /** Scene controls to dress as a wooden board drawn over the world. */
-  menuElement?: HTMLElement,
-  /** The floating enter button, dressed as a small plaque of the same wood. */
-  enterElement?: HTMLElement,
+  /** Controls anchoring the rotating blossom and the suspended ema chain. */
+  menuControls?: HTMLElement,
 ): WelcomeWorld {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = host.clientWidth < 700;
@@ -105,6 +103,7 @@ export function mountWelcomeWorld(
     }
     cancelAnimationFrame(frame);
     observer.disconnect();
+    menuObserver.disconnect();
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
     window.removeEventListener('blur', clearKeys);
@@ -153,6 +152,9 @@ export function mountWelcomeWorld(
   const ramp = createRamp();
   const daylight = createDaylight(scene, renderer, mobile ? 512 : 1024);
   const observer = new ResizeObserver(resize);
+  // A close and reopen in one frame replaces the hit areas without resizing
+  // the controls. Rebind them even when the final panel size is unchanged.
+  const menuObserver = new MutationObserver(resize);
   // Built inside the guarded block below so a failure still releases the renderer.
   let sky: ReturnType<typeof createSky>,
     life: ReturnType<typeof createGardenLife>,
@@ -160,7 +162,7 @@ export function mountWelcomeWorld(
     sparkle: ReturnType<typeof createSparkle>,
     rain: ReturnType<typeof createRain>,
     model: SparkleModel | undefined,
-    menu: ReturnType<typeof createMenuBar> | undefined;
+    menu: ReturnType<typeof createMenuOverlay> | undefined;
   const glowing: THREE.MeshToonMaterial[] = [];
   // Built lazily the first night so daytime visits never allocate the targets.
   let composer: EffectComposer | undefined,
@@ -204,7 +206,7 @@ export function mountWelcomeWorld(
       applyLight();
     }
     rain.update(time);
-    menu?.update(time);
+    menu?.update(time, dt, reducedMotion.matches);
   }
   // The sun's shadow map is otherwise static; redraw it as Sparkle walks or
   // turns, but no more than a dozen times a second.
@@ -236,7 +238,7 @@ export function mountWelcomeWorld(
     composer.setSize(size.x, size.y);
     return composer;
   }
-  /** The world, then the menu board on top with a fresh depth buffer. */
+  /** The world, then the menu overlay with a fresh depth buffer. */
   function present() {
     if (bloomStrength > 0.01 && !degraded) {
       const pass = bloomComposer();
@@ -369,7 +371,6 @@ export function mountWelcomeWorld(
     const w = host.clientWidth,
       h = host.clientHeight;
     if (!w || !h) return;
-    // Menu animation changes its width, but not the canvas or world camera.
     if (w !== viewportWidth || h !== viewportHeight) {
       viewportWidth = w;
       viewportHeight = h;
@@ -437,9 +438,9 @@ export function mountWelcomeWorld(
   }
   function setHour(hour: number) {
     hourNow = normalizeHour(hour);
-    applyLight();
-    // Light treats 24:00 as midnight, but the thumb stays at the slider's end.
+    // Keep 24:00 at the right end even though daylight wraps to 00:00.
     menu?.setHour(THREE.MathUtils.clamp(hour, 0, 24));
+    applyLight();
   }
   function applyLight() {
     const hour = hourNow;
@@ -471,8 +472,7 @@ export function mountWelcomeWorld(
       sparkle.root,
       rain.root,
     );
-    if (menuElement)
-      menu = createMenuBar(host, menuElement, ramp, enterElement);
+    if (menuControls) menu = createMenuOverlay(host, menuControls, ramp);
     scene.traverse((object) => {
       if (
         object instanceof THREE.Mesh &&
@@ -489,9 +489,7 @@ export function mountWelcomeWorld(
     resize();
     present();
     observer.observe(host);
-    // Collapsing the daylight group or reflowing the controls reshapes the board.
-    if (menuElement) observer.observe(menuElement);
-    if (enterElement) observer.observe(enterElement);
+    if (menuControls) menuObserver.observe(menuControls, { childList: true });
     controls.addEventListener('change', requestRender);
     window.addEventListener('keydown', keyDown);
     window.addEventListener('keyup', keyUp);

@@ -113,7 +113,7 @@ test('welcome garden has finite geometry in toon and ink batches', () => {
       }
     }
     const bounds = new THREE.Box3().setFromObject(world);
-    assert.ok(bounds.max.y > 7, 'old cherry rises above the roof');
+    assert.ok(bounds.max.y > 8.9, 'old cherry rises above the roof');
     assert.ok(bounds.min.z <= lookout.end, 'deck projects beyond rear wall');
   } finally {
     release(world);
@@ -150,24 +150,27 @@ test('initial desktop and portrait views keep the entire hilltop shrine clear of
       [844, 390],
     ]) {
       const camera = createWelcomeCamera(width! / height!);
-      const projected = new THREE.Box3();
       const point = new THREE.Vector3();
       for (const mesh of fills(world)) {
+        const projected = new THREE.Box3();
         const positions = mesh.geometry.getAttribute('position');
         for (let i = 0; i < positions.count; i++)
           projected.expandByPoint(
             point.fromBufferAttribute(positions, i).project(camera),
           );
+        // The taller cherry blossoms keep 4% headroom in landscape views.
+        const topLimit =
+          mesh.name === 'blossom' && width! > height! ? 0.92 : 0.88;
+        assert.ok(
+          projected.min.x > -0.92 && projected.max.x < 0.92,
+          `${width}×${height}: horizontal framing`,
+        );
+        assert.ok(
+          projected.min.y > -0.88 && projected.max.y < topLimit,
+          `${width}×${height}: vertical framing for ${mesh.name}`,
+        );
+        assert.ok(projected.min.z > -1 && projected.max.z < 1);
       }
-      assert.ok(
-        projected.min.x > -0.92 && projected.max.x < 0.92,
-        `${width}×${height}: horizontal framing`,
-      );
-      assert.ok(
-        projected.min.y > -0.88 && projected.max.y < 0.88,
-        `${width}×${height}: vertical framing`,
-      );
-      assert.ok(projected.min.z > -1 && projected.max.z < 1);
     }
   } finally {
     release(world);

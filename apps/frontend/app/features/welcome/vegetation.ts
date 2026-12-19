@@ -41,12 +41,16 @@ export function sakura(
   // Billowing canopy: a dome of puffs, paler on top, deeper pink underneath.
   for (let i = 0; i < 30; i++) {
     const a = i * 2.39996 + random() * 0.3;
-    const r = Math.sqrt((i + 0.5) / 30) * 1.45 * s;
-    const lift = (1 - (r / (1.45 * s)) ** 2) * 0.75 * s;
-    const py = y + (2.25 + random() * 0.25) * s + lift;
+    const ring = (i + 0.5) / 30;
+    const r = Math.sqrt(ring) * 1.45 * s;
+    const level = 2.25 + random() * 0.25 + (1 - ring) * 0.75;
+    // Stretch from the lowest buds, leaving the trunk and roots in place.
+    const py = y + (level + (level - 1.95) / 3) * s;
     const tone: Tone =
-      py > y + 2.75 * s
-        ? 'blossomLight'
+      level > 2.75
+        ? level > 2.98
+          ? 'cherryWhite'
+          : 'blossomLight'
         : random() < 0.3
           ? 'blossomDeep'
           : 'blossom';
@@ -56,7 +60,7 @@ export function sakura(
       x + Math.cos(a) * r,
       py,
       z + Math.sin(a) * r,
-      [1.1, 0.82, 1.1],
+      [1.1, 1.08, 1.1],
       {},
       2,
     );

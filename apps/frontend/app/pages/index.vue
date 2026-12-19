@@ -3,8 +3,8 @@ import type { WelcomeWorld, Weather } from '~/features/welcome/world';
 
 definePageMeta({ layout: false });
 const host = ref<HTMLElement>();
-const menu = ref<HTMLElement>();
-const enter = ref<HTMLElement>();
+const controls = ref<HTMLElement>();
+const trigger = ref<HTMLButtonElement>();
 const state = ref<'loading' | 'ready' | 'unavailable'>('loading');
 const { locale } = useCoolI18n();
 const english = computed(() => locale.value === 'en');
@@ -24,13 +24,25 @@ const WEATHER_MS = 60 * 1000;
 const weather = ref<Weather>('clear');
 let weatherUntil = 0;
 watch(weather, (value) => world?.setWeather(value));
-function toggleWeather() {
-  weather.value = weather.value === 'rain' ? 'clear' : 'rain';
+function selectWeather(value: Weather) {
+  weather.value = value;
   weatherUntil = performance.now() + WEATHER_MS;
 }
 // One in-scene day every ten real minutes; held still while the slider is dragged.
 const DAY_MS = 10 * 60 * 1000;
 const dragging = ref(false);
+function closeMenu(restoreFocus = false) {
+  menuOpen.value = false;
+  dragging.value = false;
+  if (restoreFocus) trigger.value?.focus();
+}
+function onFocusOut(event: FocusEvent) {
+  if (
+    event.relatedTarget instanceof Node &&
+    !(event.currentTarget as HTMLElement).contains(event.relatedTarget)
+  )
+    closeMenu();
+}
 let clock: ReturnType<typeof setInterval> | undefined;
 let lastTick = 0;
 function tick() {
@@ -55,8 +67,7 @@ onMounted(async () => {
       () => {
         state.value = 'unavailable';
       },
-      menu.value,
-      enter.value,
+      controls.value,
     );
     world.setHour(hour.value);
     state.value = 'ready';
@@ -82,6 +93,7 @@ onBeforeUnmount(() => {
     <div
       ref="host"
       class="welcome-canvas"
+      @pointerdown="closeMenu()"
       role="img"
       :aria-label="
         english
@@ -90,114 +102,68 @@ onBeforeUnmount(() => {
       "
     />
     <nav
-      ref="menu"
+      ref="controls"
       class="world-controls"
-      :data-board="state === 'ready' || undefined"
       :aria-label="english ? 'Scene controls' : '场景控制'"
+      @keydown.esc.stop="closeMenu(true)"
+      @focusout="onFocusOut"
     >
-      <div
-        class="scene-menu-reveal"
-        :class="{ 'is-open': menuOpen }"
-        :inert="!menuOpen"
-        :aria-hidden="!menuOpen"
-      >
-        <div id="scene-menu" class="scene-menu">
-          <div class="daylight-controls">
-            <svg data-icon="clock" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="8" />
-              <path d="M12 7v5l3 2" />
-            </svg>
-            <input
-              v-model.number="hour"
-              type="range"
-              min="0"
-              max="24"
-              step="0.1"
-              :disabled="state !== 'ready'"
-              :aria-label="english ? 'Time of day' : '一天中的时间'"
-              :aria-valuetext="timeValue"
-              @pointerdown="dragging = true"
-              @pointerup="dragging = false"
-              @pointercancel="dragging = false"
-            />
-            <svg
-              v-if="hour >= 6 && hour < 18"
-              data-icon="daylight"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="4" />
-              <path
-                d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"
-              />
-            </svg>
-            <svg
-              v-else
-              data-icon="daylight"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path d="M19 15.5A8 8 0 0 1 8.5 5 8 8 0 1 0 19 15.5Z" />
-            </svg>
-          </div>
-          <button
-            type="button"
-            :aria-label="
-              weather === 'rain'
-                ? english
-                  ? 'Weather: light rain. Switch to clear skies'
-                  : '天气：小雨，切换为晴天'
-                : english
-                  ? 'Weather: clear. Switch to light rain'
-                  : '天气：晴，切换为小雨'
-            "
-            :disabled="state !== 'ready'"
-            @click="toggleWeather"
-          >
-            <svg data-icon="weather" viewBox="0 0 24 24" aria-hidden="true">
-              <template v-if="weather === 'rain'">
-                <path
-                  d="M7 17h10a4 4 0 0 0 0-8 6 6 0 0 0-11.5 1.5A3.3 3.3 0 0 0 7 17Z"
-                />
-                <path d="M9 20l-1 2m5-2-1 2m5-2-1 2" />
-              </template>
-              <template v-else>
-                <circle cx="12" cy="12" r="4" />
-                <path
-                  d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"
-                />
-              </template>
-            </svg>
-          </button>
-        </div>
-      </div>
       <button
+        ref="trigger"
         type="button"
+        class="blossom-toggle"
         :aria-label="english ? 'Toggle scene menu' : '展开或收起菜单'"
         :aria-expanded="menuOpen"
-        aria-controls="scene-menu"
+        :aria-controls="menuOpen ? 'scene-menu' : undefined"
         @click="menuOpen = !menuOpen"
+      />
+      <div
+        v-if="menuOpen && state === 'ready'"
+        id="scene-menu"
+        class="scene-menu"
       >
-        <span data-icon="toggle" aria-hidden="true" />
-      </button>
+        <div class="ema time-ema">
+          <input
+            id="scene-time"
+            v-model.number="hour"
+            type="range"
+            min="0"
+            max="24"
+            step="0.1"
+            :aria-label="english ? 'Time of day' : '一天中的时间'"
+            :aria-valuetext="timeValue"
+            @pointerdown="dragging = true"
+            @pointerup="dragging = false"
+            @pointercancel="dragging = false"
+            @blur="dragging = false"
+          />
+        </div>
+        <div
+          class="ema weather-row"
+          role="group"
+          :aria-label="english ? 'Weather' : '天气'"
+        >
+          <button
+            type="button"
+            :aria-label="english ? 'Clear' : '晴天'"
+            :aria-pressed="weather === 'clear'"
+            @click="selectWeather('clear')"
+          />
+          <button
+            type="button"
+            :aria-label="english ? 'Rain' : '小雨'"
+            :aria-pressed="weather === 'rain'"
+            @click="selectWeather('rain')"
+          />
+        </div>
+        <NuxtLink
+          class="ema home-link"
+          to="/home"
+          :prefetch="false"
+          :aria-label="english ? 'Go to homepage' : '进入首页'"
+        />
+      </div>
     </nav>
-    <!-- Always at hand once the scene is up; drawn as a small plaque of the same wood. -->
-    <div
-      ref="enter"
-      class="world-controls world-enter"
-      :data-board="state === 'ready' || undefined"
-    >
-      <NuxtLink
-        class="welcome-enter"
-        to="/home"
-        :prefetch="false"
-        :aria-label="english ? 'Enter the site' : '进入网站'"
-      >
-        <svg data-icon="enter" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M7 17 17 7M9 7h8v8" />
-        </svg>
-      </NuxtLink>
-    </div>
   </main>
 </template>
 
@@ -231,188 +197,97 @@ html[data-surface='welcome'] body {
   height: 100%;
 }
 .world-controls {
+  --inset: 20px;
   position: absolute;
-  top: max(24px, env(safe-area-inset-top));
-  right: max(24px, env(safe-area-inset-right));
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px;
-  border: 1px solid #fff9;
-  border-radius: 28px;
-  background: #f7f5e6d9;
-  box-shadow: 0 4px 24px #243b3b14;
-  backdrop-filter: blur(16px);
+  top: max(var(--inset), env(safe-area-inset-top));
+  right: max(var(--inset), env(safe-area-inset-right));
+  display: grid;
+  justify-items: end;
+  gap: 7px;
+  pointer-events: none;
 }
-.world-enter {
-  top: auto;
-  bottom: max(24px, env(safe-area-inset-bottom));
-  padding: 4px;
-  border-radius: 50%;
-}
-.world-controls.world-enter[data-board] {
-  padding: 4px;
-}
-.world-controls.world-enter[data-board] .welcome-enter {
-  width: 40px;
-  height: 40px;
-}
-/* Nothing shows until the scene is ready; a failed scene leaves the bare background. */
 .welcome-world:not([data-state='ready']) .world-controls {
   visibility: hidden;
 }
-/* Keep a measurable anchor for the Three.js blossom without a fallback icon. */
-.world-controls [data-icon='toggle'] {
-  display: block;
-  width: 20px;
-  height: 20px;
-}
-.world-controls button,
-.welcome-enter {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  padding: 0;
+.world-controls button {
   border: 0;
-  border-radius: 50%;
   background: transparent;
-  color: inherit;
+  padding: 0;
   cursor: pointer;
-}
-.world-controls button:hover,
-.welcome-enter:hover {
-  background: #56715a15;
-}
-.world-controls svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex-shrink: 0;
-}
-.world-controls button circle {
-  fill: #f7f5e6;
+  color: inherit;
+  font: inherit;
 }
 .world-controls :focus-visible {
-  outline: 2px solid #9d3d24;
+  outline: 2px solid #862537;
   outline-offset: 3px;
 }
-.scene-menu-reveal {
-  display: grid;
-  grid-template-columns: 0fr;
-  transition: grid-template-columns 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-.scene-menu-reveal.is-open {
-  grid-template-columns: 1fr;
+.blossom-toggle {
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  pointer-events: auto;
+  border-radius: 50%;
 }
 .scene-menu {
-  min-width: 0;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  position: relative;
+  margin-right: 32px;
+  width: 117px;
+  /* Keep the Three.js layout scale nonzero even in a collapsed viewport. */
+  min-height: 1px;
+  /* Reserve 22px below the chain for the landing bounce on short screens. */
+  height: min(
+    343px,
+    100dvh - 2 * var(--inset) - 77px - env(safe-area-inset-top) -
+      env(safe-area-inset-bottom)
+  );
 }
-.scene-menu > * {
-  flex-shrink: 0;
+/* Only the focus rings and hit areas are native. The meshes follow these controls. */
+.ema {
+  position: absolute;
+  top: 0;
+  right: 0;
+  pointer-events: auto;
+  transform: scale(0);
 }
-.world-controls[data-board] .scene-menu {
-  gap: 2px;
+.ema:focus-visible,
+.ema :focus-visible {
+  outline: 5px solid #862537;
+  outline-offset: 2px;
 }
-.daylight-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border-right: 1px solid #334b4a22;
-}
-.daylight-controls input {
-  width: clamp(80px, 12vw, 160px);
-  height: 42px;
+.time-ema input {
+  appearance: none;
+  position: absolute;
+  left: 64px;
+  width: 138px;
   margin: 0;
-  accent-color: #a34a2c;
-  cursor: ew-resize;
-}
-.daylight-controls input:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.daylight-controls svg {
-  width: 17px;
-  height: 17px;
-}
-/* Drawn by three.js as a wooden board (features/welcome/menu.ts); the DOM
-   controls stay on top, transparent, inked to read on the wood. */
-.world-controls[data-board] {
-  gap: 2px;
-  padding: 3px 4px;
-  border-color: transparent;
+  height: 100%;
   background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  color: #4a2a1e;
+  cursor: pointer;
 }
-.world-controls[data-board] button,
-.world-controls[data-board] .welcome-enter {
-  width: 32px;
-  height: 32px;
-}
-/* Icons are modelled on the board; the SVGs stay as the fallback and as
-   measured anchors for where the board draws them. */
-.world-controls[data-board] svg {
-  visibility: hidden;
-}
-/* No round backdrop on the board: the modelled icons stand on the wood. */
-.world-controls[data-board] button:hover,
-.world-controls[data-board] .welcome-enter:hover {
-  background: transparent;
-}
-.world-controls[data-board] button circle {
-  fill: #d3965c;
-}
-.world-controls[data-board] .daylight-controls {
-  gap: 6px;
-  padding: 0 8px 0 6px;
-  border-right-color: transparent;
-  color: #fff4dc;
-}
-.world-controls[data-board] .daylight-controls input {
-  height: 30px;
+.time-ema input::-webkit-slider-thumb {
   appearance: none;
+  width: 34px;
+  height: 34px;
   background: transparent;
 }
-.world-controls[data-board] .daylight-controls input::-webkit-slider-thumb {
-  appearance: none;
-  width: 18px;
-  height: 18px;
-  opacity: 0;
-}
-.world-controls[data-board] .daylight-controls input::-moz-range-thumb {
-  width: 18px;
-  height: 18px;
+.time-ema input::-moz-range-thumb {
+  width: 34px;
+  height: 34px;
+  background: transparent;
   border: 0;
-  opacity: 0;
 }
-@media (max-width: 600px) {
+.time-ema input::-moz-range-track {
+  background: transparent;
+}
+.weather-row {
+  display: flex;
+}
+.weather-row button {
+  flex: 1;
+}
+@media (max-width: 600px), (max-height: 420px) {
   .world-controls {
-    top: max(16px, env(safe-area-inset-top));
-    right: max(16px, env(safe-area-inset-right));
-  }
-  .world-enter {
-    top: auto;
-    bottom: max(16px, env(safe-area-inset-bottom));
-  }
-  .daylight-controls {
-    gap: 8px;
-    padding: 0 8px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .scene-menu-reveal {
-    transition: none;
+    --inset: 12px;
   }
 }
 </style>

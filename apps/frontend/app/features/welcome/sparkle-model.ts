@@ -11,10 +11,6 @@ import {
 import { surfaceAt } from './walk';
 import type { SharedUniforms } from './toon';
 
-/**
- * Official Sparkle model (miHoYo, MMD edit by 神帝宇), converted from PMX to
- * GLB for local preview only. Its licence forbids redistribution.
- */
 export const sparkleModelUrl = '/models/sparkle.glb';
 
 /** Standing height in scene units. */

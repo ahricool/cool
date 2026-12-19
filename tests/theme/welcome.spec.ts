@@ -19,7 +19,22 @@ const worldChunk = readdirSync(assets).find(
 if (!worldChunk)
   throw new Error('Build the welcome scene before running browser tests');
 
-/** Controls and the enter token only exist once the scene has rendered. */
+// While the scene chunk is still loading, the menu is unavailable. Exercise
+// client-side navigation without waiting for that chunk or reloading the page.
+async function openHome(page: Page) {
+  await page.evaluate(async () => {
+    const root = document.getElementById('__nuxt') as HTMLElement & {
+      __vue_app__: {
+        config: {
+          globalProperties: { $router: { push(path: string): Promise<void> } };
+        };
+      };
+    };
+    await root.__vue_app__.config.globalProperties.$router.push('/home');
+  });
+}
+
+/** Scene controls appear after the first render. */
 async function sceneReady(page: Page) {
   const supportsWebGL = await page.evaluate(() => {
     const probe = document.createElement('canvas').getContext('webgl2');
@@ -35,7 +50,7 @@ async function sceneReady(page: Page) {
   );
 }
 
-/** Nothing but the pink background: no icon, status, menu or enter token. */
+/** Only the pink background is visible. */
 async function expectBareBackground(page: Page) {
   const world = page.locator('.welcome-world');
   await expect(world).toHaveCSS('background-color', 'rgb(255, 241, 246)');
@@ -43,11 +58,11 @@ async function expectBareBackground(page: Page) {
   await expect(page.locator('.welcome-world svg:visible')).toHaveCount(0);
   for (const controls of await page.locator('.world-controls').all())
     await expect(controls).toBeHidden();
-  await expect(page.getByRole('link', { name: '进入网站' })).toHaveCount(0);
+  await expect(world.locator('a[href="/home"]')).toHaveCount(0);
 }
 
 for (const themeId of ['default', 'ury']) {
-  test(`welcome is independent and Enter preserves ${themeId}`, async ({
+  test(`welcome is independent and navigation preserves ${themeId}`, async ({
     page,
   }) => {
     await themeFixture(page, { themeId });
@@ -60,9 +75,11 @@ for (const themeId of ['default', 'ury']) {
     await expect(
       page.locator('[data-theme-root], .site-header, .ury-masthead'),
     ).toHaveCount(0);
-    const enter = page.getByRole('link', { name: '进入网站' });
-    await expect(enter).toHaveAttribute('href', '/home');
-    await enter.click();
+    const homeLink = page.locator('.welcome-world a[href="/home"]');
+    await expect(homeLink).toHaveCount(0);
+    await page.getByRole('button', { name: '展开或收起菜单' }).click();
+    await expect(homeLink).toHaveAccessibleName('进入首页');
+    await homeLink.click();
     await expect(page).toHaveURL(/\/home$/);
     await expect(page.locator(`[data-theme-root="${themeId}"]`)).toBeVisible();
     await expect(page.locator('.welcome-canvas canvas')).toHaveCount(0);
@@ -72,7 +89,7 @@ for (const themeId of ['default', 'ury']) {
       'welcome',
     );
     await sceneReady(page);
-    await expect(enter).toBeVisible();
+    await expect(homeLink).toHaveCount(0);
     await page.goForward();
     await expect(page.locator(`[data-theme-root="${themeId}"]`)).toBeVisible();
   });
@@ -167,10 +184,7 @@ test('a delayed scene import cannot mount after leaving the welcome page', async
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect.poll(() => requested).toBe(true);
-  // The enter token is hidden while loading; follow its link in-app anyway.
-  await page.locator('.welcome-enter').evaluate((link) => {
-    (link as HTMLAnchorElement).click();
-  });
+  await openHome(page);
   await expect(page.locator('.story-card')).toBeVisible();
   release();
   await page.waitForLoadState('networkidle');
@@ -178,7 +192,7 @@ test('a delayed scene import cannot mount after leaving the welcome page', async
   await expect(page.locator('html')).toHaveAttribute('data-surface', 'blog');
 });
 
-test('welcome entry follows the persisted reader language', async ({
+test('welcome controls follow the persisted reader language', async ({
   page,
   context,
 }) => {
@@ -188,9 +202,17 @@ test('welcome entry follows the persisted reader language', async ({
   ]);
   await page.goto('/');
   await sceneReady(page);
-  const enter = page.getByRole('link', { name: 'Enter the site' });
-  await expect(enter).toHaveText('');
-  await enter.click();
+  await page.getByRole('button', { name: 'Toggle scene menu' }).click();
+  await expect(page.getByRole('slider', { name: 'Time of day' })).toBeVisible();
+  // Recreate the panel between paints, so the final controls have exactly
+  // the same bounds and a ResizeObserver alone would miss the new buttons.
+  await page.locator('.blossom-toggle').evaluate(async (toggle) => {
+    toggle.click();
+    await Promise.resolve();
+    toggle.click();
+  });
+  await expect(page.getByRole('button', { name: 'Rain' })).toBeVisible();
+  await page.getByRole('link', { name: 'Go to homepage' }).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
@@ -238,7 +260,7 @@ test('rendered garden rotates, zooms and falls back to the bare background after
   await expectBareBackground(page);
 });
 
-test('icon-only controls change daylight, support keyboard and fit portrait screens', async ({
+test('blossom dropdown controls time and weather, supports keyboard and fits portrait screens', async ({
   page,
 }) => {
   await themeFixture(page);
@@ -251,14 +273,20 @@ test('icon-only controls change daylight, support keyboard and fit portrait scre
     canvas.screenshot({ mask: [page.locator('.world-controls')] });
   const slider = page.getByRole('slider', { name: '一天中的时间' });
   const toggle = page.getByRole('button', { name: '展开或收起菜单' });
-  // The board starts collapsed; the enter token stays out on its own.
+  // No panel or home hit area when only the blossom is visible.
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(slider).toHaveCount(0);
-  await expect(page.getByRole('link', { name: '进入网站' })).toBeVisible();
+  await expect(page.locator('.world-controls')).toHaveCount(1);
+  await expect(page.locator('.welcome-world a[href="/home"]')).toHaveCount(0);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(slider).toHaveAttribute('aria-valuetext', '10:30');
-  expect(await page.locator('.welcome-world').innerText()).toBe('');
+  await expect(page.locator('.scene-menu > .ema')).toHaveCount(3);
+  await expect(page.locator('.scene-menu')).toHaveText('');
+  await expect(page.getByRole('link', { name: '进入首页' })).toHaveAttribute(
+    'href',
+    '/home',
+  );
   const morning = await capture();
   await slider.fill('16');
   await expect(slider).toHaveAttribute('aria-valuetext', '16:00');
@@ -275,6 +303,15 @@ test('icon-only controls change daylight, support keyboard and fit portrait scre
   await page.keyboard.press('End');
   await expect(slider).toHaveValue('24');
   await expect.poll(async () => (await capture()).equals(night)).toBe(true);
+  const clear = page.getByRole('button', { name: '晴天' });
+  const rain = page.getByRole('button', { name: '小雨' });
+  await expect(clear).toHaveAttribute('aria-pressed', 'true');
+  await rain.click();
+  await expect(rain).toHaveAttribute('aria-pressed', 'true');
+  await expect(clear).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await capture()).equals(night)).toBe(false);
+  await clear.click();
+  await expect(clear).toHaveAttribute('aria-pressed', 'true');
   await page.setViewportSize({ width: 320, height: 844 });
   for (const controls of await page.locator('.world-controls').all()) {
     const bounds = await controls.boundingBox();
@@ -290,6 +327,15 @@ test('icon-only controls change daylight, support keyboard and fit portrait scre
   await expect(slider).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.press('Enter');
-  await expect(slider).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(slider).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(slider).toHaveCount(0);
+  await toggle.click();
+  await expect(slider).toHaveValue('24');
+  await canvas.click({ position: { x: 24, y: 416 } });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.welcome-world a[href="/home"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
