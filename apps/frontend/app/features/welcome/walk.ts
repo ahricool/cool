@@ -1,5 +1,6 @@
 import { onSummit, nearWater, summitRocks, summitTrees } from './summit';
 import {
+  bambooGroves,
   canopy,
   bellRope,
   cats,
@@ -115,9 +116,9 @@ export const blockers: Blocker[] = [
   circle(-1.75, -5.85, 0.13),
   circle(-5.55, 0.85, 0.14),
   circle(2.15, -5.9, 0.13),
-  // The pine leans over at hip height; bamboo grows as a clump.
-  circle(-5.05, 5.12, 0.3),
-  circle(5.55, -5.55, 0.55),
+  ...Object.values(bambooGroves).map(({ x, z, scale }) =>
+    circle(x, z, 0.55 * scale),
+  ),
   // Rocks and little cairns.
   circle(-4.85, 1.35, 0.22),
   circle(-3.1, 4.55, 0.17),

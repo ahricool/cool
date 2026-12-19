@@ -1,17 +1,36 @@
 import * as THREE from 'three';
 import type { Daylight } from './daylight';
 import { groundAt, lanterns, valley } from './layout';
-import { buildMountain } from './mountain';
+import { buildMountain, meadowDistance, meadowHeight } from './mountain';
 import { cliffLighting } from './cliff';
 import { createWaterfall } from './waterfall';
 import { palette, seeded, ToonBuilder, type SharedUniforms } from './toon';
 
 const color = (tone: keyof typeof palette) => new THREE.Color(palette[tone]);
 
+// The same low, slowly drifting banks cross the meadow, trees and cliff faces.
+const valleyMistGlsl = /* glsl */ `
+  uniform vec3 mistTint;
+  uniform float mistTime;
+  float valleyMist(vec3 p, float distanceToEye) {
+    float low = smoothstep(18., 32., -p.y);
+    vec2 q = p.xz + vec2(.23, -.08) * mistTime;
+    float roll = sin(q.x * .19 + sin(q.y * .24)) + .6 * cos(q.y * .33 - .1 * q.x);
+    float bank = 1. - smoothstep(0., 6.5, abs(p.y + 28.5 + roll * 2.1));
+    float wisp = smoothstep(-1.6, 1.6, roll + sin(q.x * .32 - q.y * .17));
+    float outer = smoothstep(18., 47., length(p.xz));
+    float valley = 1. - smoothstep(44., 77., length(p.xz));
+    return smoothstep(6., 40., distanceToEye) *
+      (low * (.08 + .14 * outer) + valley * bank * (.06 + .25 * wisp));
+  }
+`;
+
 interface HazeOptions {
   near: number;
   far: number;
   strength: number;
+  mistTint: { value: THREE.Color };
+  mistTime: SharedUniforms['time'];
   /** Sun-coloured edge light along the upper slopes of the ridges. */
   crest?: { value: THREE.Color };
 }
@@ -24,7 +43,7 @@ function hazeMaterial(
   name: string,
   ramp: THREE.Texture,
   haze: { value: THREE.Color },
-  { near, far, strength, crest }: HazeOptions,
+  { near, far, strength, crest, mistTint, mistTime }: HazeOptions,
 ) {
   const material = new THREE.MeshToonMaterial({
     gradientMap: ramp,
@@ -33,6 +52,8 @@ function hazeMaterial(
   material.name = name;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.haze = haze;
+    shader.uniforms.mistTint = mistTint;
+    shader.uniforms.mistTime = mistTime;
     if (crest) shader.uniforms.crest = crest;
     shader.vertexShader =
       `varying vec3 vHazeWorld;\n${shader.vertexShader}`.replace(
@@ -40,7 +61,8 @@ function hazeMaterial(
         `#include <begin_vertex>
       vHazeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
       );
-    const fragment = `uniform vec3 haze;\n${crest ? 'uniform vec3 crest;\n' : ''}varying vec3 vHazeWorld;
+    const fragment = `${valleyMistGlsl}
+      uniform vec3 haze;\n${crest ? 'uniform vec3 crest;\n' : ''}varying vec3 vHazeWorld;
       ${shader.fragmentShader}`;
     shader.fragmentShader = fragment.replace(
       '#include <opaque_fragment>',
@@ -52,6 +74,7 @@ function hazeMaterial(
       }
         outgoingLight = mix(outgoingLight, haze,
           smoothstep(${near.toFixed(1)}, ${far.toFixed(1)}, length(vHazeWorld.xz)) * ${strength.toFixed(2)});
+        outgoingLight = mix(outgoingLight, mistTint, valleyMist(vHazeWorld, length(vViewPosition)));
         #include <opaque_fragment>`,
     );
   };
@@ -101,59 +124,64 @@ function lanternPools() {
   return { root, glow };
 }
 
-/**
- * Ring of the meadow disc, warped so detail sits near the peak. Split so
- * only the inner disc (inside the sun shadow camera) samples the depth map.
- */
-function meadowRing(
-  inner: number,
-  outer: number,
-  rings: number,
-  sectors: number,
-) {
-  const field = new THREE.RingGeometry(inner, outer, sectors, rings);
+// Both rings share their boundary vertices. The grass fades into the
+// forest across the full slope and continues onto the flat valley floor.
+function meadowRing(inner: number, outer: number, rings: number) {
+  const field = new THREE.RingGeometry(inner, outer, 192, rings);
   field.rotateX(-Math.PI / 2);
-  const fieldPosition = field.getAttribute('position');
-  for (let i = 0; i < fieldPosition.count; i++) {
-    const x = fieldPosition.getX(i),
-      z = fieldPosition.getZ(i);
-    const r = Math.hypot(x, z);
-    const scaled = valley.radius * (r / valley.radius) ** 1.6;
-    const k = r > 0 ? scaled / r : 0;
-    fieldPosition.setXYZ(i, x * k, 0, z * k);
+  const position = field.getAttribute('position');
+  const colors = new Float32Array(position.count * 3);
+  const grass = color('meadowDeep'),
+    forest = color('forest');
+  const shade = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i),
+      z = position.getZ(i);
+    position.setY(i, meadowHeight(x, z));
+    const blend = THREE.MathUtils.smoothstep(meadowDistance(x, z), 15, 35);
+    shade.lerpColors(grass, forest, blend).toArray(colors, i * 3);
   }
-  const fieldColors = new Float32Array(fieldPosition.count * 3);
-  const grass = color('forest');
-  for (let i = 0; i < fieldPosition.count; i++)
-    grass.toArray(fieldColors, i * 3);
-  field.setAttribute('color', new THREE.BufferAttribute(fieldColors, 3));
+  field.computeVertexNormals();
+  field.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   field.deleteAttribute('uv');
   return field;
 }
 
-/** A ridge of peaks: a noisy cone whose silhouette rises to one summit. */
+/** An asymmetric ridgeline running across the horizon, with a lower shoulder. */
 function mountainGeometry(
   random: () => number,
   radius: number,
   height: number,
   tint: THREE.Color,
 ) {
-  const geometry = new THREE.ConeGeometry(radius, height, 28, 7, true);
-  geometry.translate(0, height / 2, 0);
+  const geometry = new THREE.PlaneGeometry(2, 2, 40, 12);
+  geometry.rotateX(-Math.PI / 2);
   const position = geometry.getAttribute('position');
-  const phases = [random() * 6, random() * 6, random() * 6];
+  const width = radius * (1.62 + random() * 0.95);
+  const phase = random() * Math.PI * 2;
+  const shape = random();
+  const side = Math.cos(phase) < 0 ? -1 : 1;
+  const shoulder = side * (0.28 + 0.18 * shape);
+  const steepness = 1.5 + 4 * shape ** 2;
   for (let i = 0; i < position.count; i++) {
-    const x = position.getX(i),
-      y = position.getY(i),
-      z = position.getZ(i);
-    const a = Math.atan2(z, x);
-    const ridge =
-      1 +
-      Math.sin(a * 2 + phases[0]!) * 0.18 +
-      Math.sin(a * 5 + phases[1]!) * 0.08 +
-      Math.sin(a * 9 + phases[2]!) * 0.04;
-    const t = y / height;
-    position.setXYZ(i, x * ridge, y * (1 + (ridge - 1) * 0.6 * t), z * ridge);
+    const u = position.getX(i);
+    const v = position.getZ(i);
+    // Offset the summit away from the shoulder. Both ends meet the valley floor.
+    const x = u + side * (0.08 + shape * 0.17) * (1 - u * u);
+    const summit = (1 - x * x) ** steepness;
+    const spur = Math.exp(-(((u - shoulder) / 0.28) ** 2)) * (1 - u * u);
+    const ridge = summit + (1 - summit) * spur * (0.6 + 0.3 * Math.sin(phase));
+    const rolls =
+      0.91 +
+      0.036 * Math.sin(12 * u + phase) +
+      0.017 * Math.sin(23 * u - phase);
+    const depth = v + (1 - v * v) * 0.19 * Math.sin(5 * u + phase);
+    position.setXYZ(
+      i,
+      u * width,
+      height * ridge * rolls * (1 - depth * depth) ** 2,
+      v * radius,
+    );
   }
   // Smooth normals on the indexed mesh give soft cel bands instead of facets.
   geometry.computeVertexNormals();
@@ -182,29 +210,27 @@ export function createLandscape(
   // The meadow edge meets the low mist; the ridges fade towards the horizon.
   const haze = { value: new THREE.Color(0xffd8e2) };
   const ridgeHaze = { value: new THREE.Color(0xf8e8cc) };
+  const mistTint = { value: new THREE.Color() };
+  const mist = { mistTint, mistTime: shared.time };
   const crest = { value: new THREE.Color() };
   const random = seeded(2024);
 
   // Inner disc sits in the sun shadow camera; the far field only needs colour.
-  const split = 28;
+  const split = 56;
   const paint = hazeMaterial('meadow', ramp, haze, {
+    ...mist,
     near: 24,
     far: valley.radius,
     strength: 0.85,
   });
-  const lawn = new THREE.Mesh(meadowRing(0.01, split + 0.2, 16, 64), paint);
+  const lawn = new THREE.Mesh(meadowRing(0, split, 80), paint);
   lawn.name = 'meadow';
-  lawn.position.y = valley.bottom;
   lawn.receiveShadow = true;
-  const farLawn = new THREE.Mesh(
-    meadowRing(split - 0.2, valley.radius, 24, 64),
-    paint,
-  );
+  const farLawn = new THREE.Mesh(meadowRing(split, valley.radius, 12), paint);
   farLawn.name = 'meadow-far';
-  farLawn.position.y = valley.bottom;
   const pools = lanternPools();
   const b = new ToonBuilder();
-  buildMountain(b);
+  const ledges = buildMountain(b);
   const water = createWaterfall(b, shared, ramp);
   const peak = b.build(shared, ramp);
   const cliffs = cliffLighting();
@@ -228,6 +254,7 @@ export function createLandscape(
       compile.call(mat, shader, renderer);
       if (isCliff) cliffs.apply(shader);
       shader.uniforms.valleyHaze = haze;
+      Object.assign(shader.uniforms, mist);
       shader.vertexShader =
         'varying vec3 mountainPoint;\n' +
         shader.vertexShader.replace(
@@ -235,6 +262,7 @@ export function createLandscape(
           '#include <begin_vertex>\n mountainPoint=position;',
         );
       shader.fragmentShader =
+        valleyMistGlsl +
         'uniform vec3 valleyHaze; varying vec3 mountainPoint;\n' +
         shader.fragmentShader.replace(
           '#include <opaque_fragment>',
@@ -243,6 +271,7 @@ export function createLandscape(
         float farTrees=smoothstep(28.,52.,length(mountainPoint.xz));
         float distant=smoothstep(10.,38.,length(vViewPosition));
         outgoingLight=mix(outgoingLight,valleyHaze,low*distant*(.13+farTrees*.5));
+        outgoingLight=mix(outgoingLight,mistTint,valleyMist(mountainPoint,length(vViewPosition)));
         #include <opaque_fragment>`,
         );
     };
@@ -279,6 +308,7 @@ export function createLandscape(
           .clone()
           .offsetHSL((random() - 0.5) * 0.03, 0, (random() - 0.5) * 0.04),
       );
+      geometry.rotateY(Math.PI / 2 - a);
       geometry.translate(Math.cos(a) * d, valley.bottom - 0.6, Math.sin(a) * d);
       ranges.push(geometry);
     }
@@ -286,6 +316,7 @@ export function createLandscape(
   const mountains = new THREE.Mesh(
     merged,
     hazeMaterial('mountains', ramp, ridgeHaze, {
+      ...mist,
       near: 55,
       far: 124,
       strength: 0.9,
@@ -298,9 +329,11 @@ export function createLandscape(
   return {
     root,
     peak,
+    ledges,
     setDaylight(state: Daylight) {
       cliffs.update(state);
       haze.value.copy(state.skyMist).lerp(state.skyTop, 0.52);
+      mistTint.value.setRGB(1, 1, 1).lerp(state.skyMist, 1 - 0.78 * state.day);
       ridgeHaze.value.copy(state.skyHorizon).lerp(state.skyTop, 0.46);
       crest.value
         .copy(state.sunColor)

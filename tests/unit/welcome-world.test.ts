@@ -34,7 +34,13 @@ import {
   summitRocks,
   summitTrees,
 } from '../../apps/frontend/app/features/welcome/summit';
+import {
+  dressLedge,
+  type LedgeLife,
+} from '../../apps/frontend/app/features/welcome/ledge';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
+import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
+import { createSnow } from '../../apps/frontend/app/features/welcome/snow';
 import {
   ToonBuilder,
   createRamp,
@@ -113,7 +119,7 @@ test('welcome garden has finite geometry in toon and ink batches', () => {
       }
     }
     const bounds = new THREE.Box3().setFromObject(world);
-    assert.ok(bounds.max.y > 7, 'old cherry rises above the roof');
+    assert.ok(bounds.max.y > 8.9, 'old cherry rises above the roof');
     assert.ok(bounds.min.z <= lookout.end, 'deck projects beyond rear wall');
   } finally {
     release(world);
@@ -150,24 +156,27 @@ test('initial desktop and portrait views keep the entire hilltop shrine clear of
       [844, 390],
     ]) {
       const camera = createWelcomeCamera(width! / height!);
-      const projected = new THREE.Box3();
       const point = new THREE.Vector3();
       for (const mesh of fills(world)) {
+        const projected = new THREE.Box3();
         const positions = mesh.geometry.getAttribute('position');
         for (let i = 0; i < positions.count; i++)
           projected.expandByPoint(
             point.fromBufferAttribute(positions, i).project(camera),
           );
+        // The taller cherry blossoms keep 4% headroom in landscape views.
+        const topLimit =
+          mesh.name === 'blossom' && width! > height! ? 0.92 : 0.88;
+        assert.ok(
+          projected.min.x > -0.92 && projected.max.x < 0.92,
+          `${width}×${height}: horizontal framing`,
+        );
+        assert.ok(
+          projected.min.y > -0.88 && projected.max.y < topLimit,
+          `${width}×${height}: vertical framing for ${mesh.name}`,
+        );
+        assert.ok(projected.min.z > -1 && projected.max.z < 1);
       }
-      assert.ok(
-        projected.min.x > -0.92 && projected.max.x < 0.92,
-        `${width}×${height}: horizontal framing`,
-      );
-      assert.ok(
-        projected.min.y > -0.88 && projected.max.y < 0.88,
-        `${width}×${height}: vertical framing`,
-      );
-      assert.ok(projected.min.z > -1 && projected.max.z < 1);
     }
   } finally {
     release(world);
@@ -275,6 +284,72 @@ test('solar cycle is continuous across midnight and lights the night without day
       following = daylightAt(hour + 0.1);
     assert.ok(Math.abs(state.sunIntensity - following.sunIntensity) < 0.2);
     assert.ok(state.sunPosition.toArray().every(Number.isFinite));
+  }
+});
+
+test('ema, shared cords and white cloth follow daylight without accumulating tint', () => {
+  const scene = new THREE.Scene();
+  const chain = new THREE.Group();
+  const blossom = new THREE.MeshToonMaterial({ color: 0xffbfd5 });
+  const petals = new THREE.MeshToonMaterial({ emissive: 0xffdde9 });
+  const wood = new THREE.MeshBasicMaterial();
+  const cord = new THREE.MeshBasicMaterial({ color: 0xbf2a4f });
+  const cloth = new THREE.MeshMatcapMaterial();
+  const icon = new THREE.MeshToonMaterial({ emissive: 0xffbbcc });
+  const geometry = new THREE.PlaneGeometry();
+  scene.add(
+    chain,
+    new THREE.Mesh(geometry, blossom),
+    new THREE.InstancedMesh(geometry, petals, 8),
+  );
+  chain.add(
+    new THREE.Mesh(geometry, [wood, cord]),
+    new THREE.Mesh(geometry, [cloth, cord, icon]),
+  );
+  const setDaylight = createMenuLighting(chain);
+  const colors = [wood.color, cord.color, cloth.color, icon.emissive];
+  const original = colors.map((c) => c.clone());
+  setDaylight(daylightAt(0));
+  assert.equal(blossom.color.getHex(), 0xffbfd5);
+  assert.equal(petals.emissive.getHex(), 0xffdde9);
+  assert.ok(cloth.color.r < cloth.color.b && cloth.color.b < 0.6);
+  assert.ok(colors.every((color, i) => color.r < original[i]!.r));
+  const night = colors.map((c) => c.clone());
+  setDaylight(daylightAt(24));
+  assert.deepEqual(colors, night);
+  setDaylight(daylightAt(17.5));
+  assert.ok(cloth.color.r > cloth.color.b);
+  setDaylight(daylightAt(12, 1));
+  assert.ok(wood.color.r > night[0]!.r && wood.color.r < 1);
+  setDaylight(daylightAt(12));
+  assert.deepEqual(colors, original);
+  geometry.dispose();
+  for (const material of [wood, cord, cloth, icon, blossom, petals])
+    material.dispose();
+});
+
+test('snow covers the summit and valley and disappears when the weather clears', () => {
+  for (const mobile of [true, false]) {
+    const { flakes, update } = createSnow(mobile);
+    const { geometry, material } = flakes;
+    try {
+      assert.equal(flakes.visible, false);
+      geometry.computeBoundingBox();
+      assert.ok(geometry.boundingBox!.min.y < valley.floor);
+      assert.ok(geometry.boundingBox!.max.y > 10);
+      update(2, 0.5, 0, 800);
+      assert.equal(flakes.visible, true);
+      assert.equal(material.uniforms.strength!.value, 0.5);
+      assert.equal(material.uniforms.day!.value, 0);
+      update(3, 1, 1, 720);
+      assert.equal(material.uniforms.time!.value, 3);
+      assert.equal(material.uniforms.height!.value, 720);
+      update(4, 0, 1, 720);
+      assert.equal(flakes.visible, false);
+    } finally {
+      geometry.dispose();
+      material.dispose();
+    }
   }
 });
 
@@ -425,6 +500,60 @@ test('cliffs have distinct, repeatable shapes with watertight outward faces', ()
     );
   }
   assert.ok(shapes.size > 1);
+});
+
+test('a rock bed keeps its broad planting surface with or without turf', () => {
+  const bed: Rock = {
+    crown: [4, -12, 10],
+    foot: [4.3, -16, 9.7],
+    width: 3.6,
+    depth: 2.3,
+    facing: 0.28,
+    tilt: [-0.25, -0.27],
+    grass: false,
+    bedded: true,
+  };
+  const faces = rockFaces(bed);
+  assert.deepEqual(rockFaces({ ...bed, grass: true }), faces);
+  const top = faces[0]!;
+  const centre = new THREE.Vector3(...bed.crown);
+  const area = top.reduce((sum, point, i) => {
+    const next = top[(i + 1) % top.length]!;
+    return sum + new THREE.Triangle(centre, point, next).getArea();
+  }, 0);
+  assert.ok(area > bed.width * bed.depth);
+});
+
+test('grass and fireflies follow sloping ledges on the west face', () => {
+  const builder = new ToonBuilder();
+  const life: LedgeLife = { grass: [], fireflies: [] };
+  const height = (x: number, z: number) => -14 + 0.2 * x - 0.1 * z;
+  const corner = (x: number, z: number) =>
+    new THREE.Vector3(x, height(x, z), z);
+  // Fireflies settle on a subset of the shelves.
+  for (const z of [-9, -4, 1, 6]) {
+    const cap = [
+      corner(-13, z),
+      corner(-13, z + 4),
+      corner(-8, z + 4),
+      corner(-8, z),
+    ];
+    dressLedge(builder, life, cap, -Math.PI / 2, z < 0);
+  }
+  const ledge = builder.build(createSharedUniforms());
+  try {
+    assert.ok(life.grass.length && life.fireflies.length);
+    for (const { x, y, z } of life.grass) {
+      assert.ok(x > -13 && x < -8 && z > -9 && z < 10 && (z + 9) % 5 < 4);
+      assert.ok(Math.abs(y - height(x, z)) < 1e-6);
+    }
+    for (const { x, y, z } of life.fireflies) {
+      const clearance = y - height(x, z);
+      assert.ok(clearance > 0.25 && clearance < 1.5);
+    }
+  } finally {
+    release(ledge);
+  }
 });
 
 test('rounded cliff edges meet the flat faces and turf without gaps or flipped triangles', () => {

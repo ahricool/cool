@@ -15,8 +15,7 @@ const { contentLang } = useCoolI18n();
         <em>愿你的天空永远星光灿烂，<br />愿你的舞台永远明光幻彩。</em>
       </p>
       <LanguageSelector />
-      <p class="footer-copyright">
-        ©
+      <p class="footer-site-name">
         <span :lang="contentLang(store.site.contentLocale)">{{
           store.site.title
         }}</span>
@@ -30,7 +29,7 @@ const { contentLang } = useCoolI18n();
   color: var(--sakura-accent);
   margin-left: 6px;
 }
-.footer-copyright {
+.footer-site-name {
   margin: 8px 0 0;
   font-size: calc(12px * var(--sakura-font-scale));
 }

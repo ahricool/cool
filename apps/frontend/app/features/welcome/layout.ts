@@ -15,9 +15,9 @@ export const office = {
   width: 2.05,
   depth: 2.9,
 };
-export const mound = { x: -4.65, z: -4.45, top: 0.95 };
+export const mound = { x: -5.35, z: -4.45, top: 0.95 };
 export const sakuraTrees = [
-  { x: -4.55, z: -4.4, y: mound.top, scale: 1.9 },
+  { x: mound.x + 0.1, z: mound.z + 0.05, y: mound.top, scale: 1.9 },
   { x: 4.95, z: 4.65, y: 0, scale: 0.78 },
 ];
 
@@ -30,6 +30,10 @@ export const lanterns = [
 ];
 
 export const temizuya = { x: -3.95, z: 3.35 };
+export const bambooGroves = {
+  rear: { x: 5.55, z: -5.55, scale: 1, stems: 7 },
+  temizuya: { x: -5.2, z: 5.15, scale: 0.54, stems: 5 },
+};
 export const emaRack = { x: 3.15, z: 1.55 };
 export const omikuji = { x: 4.55, z: 2.75 };
 export const noticeBoard = { x: 2.85, z: 5.55 };

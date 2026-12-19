@@ -9,8 +9,9 @@ import { createWelcomeGarden } from './garden';
 import { createGardenLife } from './life';
 import { createLandscape } from './landscape';
 import { valley } from './layout';
-import { createMenuBar } from './menu';
+import { createMenuOverlay } from './menu';
 import { createRain } from './rain';
+import { createSnow } from './snow';
 import type { SparkleModel } from './sparkle-model';
 import { createSparkle } from './sparkle';
 import { createSky } from './sky';
@@ -46,7 +47,7 @@ export function welcomePixelRatio(devicePixelRatio: number, mobile: boolean) {
   return Math.min(devicePixelRatio || 1, mobile ? 1 : 1.25);
 }
 
-export type Weather = 'clear' | 'rain';
+export type Weather = 'clear' | 'rain' | 'snow';
 
 export interface WelcomeWorld {
   dispose(): void;
@@ -57,10 +58,8 @@ export interface WelcomeWorld {
 export function mountWelcomeWorld(
   host: HTMLElement,
   unavailable: () => void,
-  /** Scene controls to dress as a wooden board drawn over the world. */
-  menuElement?: HTMLElement,
-  /** The floating enter button, dressed as a small plaque of the same wood. */
-  enterElement?: HTMLElement,
+  /** Controls anchoring the sun doll and the suspended ema chain. */
+  menuControls?: HTMLElement,
 ): WelcomeWorld {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = host.clientWidth < 700;
@@ -105,6 +104,7 @@ export function mountWelcomeWorld(
     }
     cancelAnimationFrame(frame);
     observer.disconnect();
+    menuObserver.disconnect();
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
     window.removeEventListener('blur', clearKeys);
@@ -153,14 +153,18 @@ export function mountWelcomeWorld(
   const ramp = createRamp();
   const daylight = createDaylight(scene, renderer, mobile ? 512 : 1024);
   const observer = new ResizeObserver(resize);
+  // A close and reopen in one frame replaces the hit areas without resizing
+  // the controls. Rebind them even when the final panel size is unchanged.
+  const menuObserver = new MutationObserver(resize);
   // Built inside the guarded block below so a failure still releases the renderer.
   let sky: ReturnType<typeof createSky>,
     life: ReturnType<typeof createGardenLife>,
     landscape: ReturnType<typeof createLandscape>,
     sparkle: ReturnType<typeof createSparkle>,
     rain: ReturnType<typeof createRain>,
+    snow: ReturnType<typeof createSnow>,
     model: SparkleModel | undefined,
-    menu: ReturnType<typeof createMenuBar> | undefined;
+    menu: ReturnType<typeof createMenuOverlay> | undefined;
   const glowing: THREE.MeshToonMaterial[] = [];
   // Built lazily the first night so daytime visits never allocate the targets.
   let composer: EffectComposer | undefined,
@@ -168,10 +172,22 @@ export function mountWelcomeWorld(
     bloomStrength = 0;
   let time = 0,
     hourNow = 10.5,
-    // Eased towards the target over a few seconds so rain rolls in and out.
     wet = 0,
-    wetTarget = 0;
+    snowfall = 0;
+  let weatherTarget: Weather = 'clear';
+  function fade(value: number, target: boolean, dt: number) {
+    const end = target ? 1 : 0;
+    return reducedMotion.matches || Math.abs(end - value) < 0.005
+      ? end
+      : THREE.MathUtils.lerp(value, end, Math.min(1, dt * 0.6));
+  }
   function animate(dt: number) {
+    // Crossfade the particles without clearing the sky between rain and snow.
+    const previousCloud = wet + snowfall;
+    wet = fade(wet, weatherTarget === 'rain', dt);
+    snowfall = fade(snowfall, weatherTarget === 'snow', dt);
+    if (previousCloud !== wet + snowfall) applyLight();
+
     const state = daylight.state;
     shared.time.value = time;
     shared.ink.value = state.ink;
@@ -196,15 +212,10 @@ export function mountWelcomeWorld(
     landscape.setLamps(state.lampIntensity * flame);
     sparkle.update(dt, time, state);
     refreshSparkleShadow();
-    if (wet !== wetTarget) {
-      wet =
-        reducedMotion.matches || Math.abs(wetTarget - wet) < 0.005
-          ? wetTarget
-          : wet + (wetTarget - wet) * Math.min(1, dt * 0.6);
-      applyLight();
-    }
+    rain.setWet(wet);
     rain.update(time);
-    menu?.update(time);
+    snow.update(time, snowfall, state.day, renderer.domElement.height);
+    menu?.update(time, dt, reducedMotion.matches);
   }
   // The sun's shadow map is otherwise static; redraw it as Sparkle walks or
   // turns, but no more than a dozen times a second.
@@ -236,7 +247,7 @@ export function mountWelcomeWorld(
     composer.setSize(size.x, size.y);
     return composer;
   }
-  /** The world, then the menu board on top with a fresh depth buffer. */
+  /** The world, then the menu overlay with a fresh depth buffer. */
   function present() {
     if (bloomStrength > 0.01 && !degraded) {
       const pass = bloomComposer();
@@ -369,7 +380,6 @@ export function mountWelcomeWorld(
     const w = host.clientWidth,
       h = host.clientHeight;
     if (!w || !h) return;
-    // Menu animation changes its width, but not the canvas or world camera.
     if (w !== viewportWidth || h !== viewportHeight) {
       viewportWidth = w;
       viewportHeight = h;
@@ -437,26 +447,28 @@ export function mountWelcomeWorld(
   }
   function setHour(hour: number) {
     hourNow = normalizeHour(hour);
-    applyLight();
-    // Light treats 24:00 as midnight, but the thumb stays at the slider's end.
+    // Keep 24:00 at the right end even though daylight wraps to 00:00.
     menu?.setHour(THREE.MathUtils.clamp(hour, 0, 24));
+    applyLight();
   }
   function applyLight() {
     const hour = hourNow;
-    daylight.setHour(hour, wet);
-    rain.setWet(wet);
-    sky.setWeather(wet);
+    const cloud = Math.min(1, wet + snowfall);
+    daylight.setHour(hour, cloud);
+    sky.setWeather(cloud);
     sky.setDaylight(daylight.state);
+    menu?.setDaylight(daylight.state);
     bloomStrength = welcomeBloom(daylight.state.lampIntensity, mobile);
     landscape.setDaylight(daylight.state);
     life.setGlow(daylight.state, renderer.getPixelRatio());
   }
   try {
     sky = createSky(shared, ramp, mobile);
-    life = createGardenLife(shared, ramp, mobile);
     landscape = createLandscape(shared, ramp, mobile);
+    life = createGardenLife(shared, ramp, mobile, landscape.ledges);
     sparkle = createSparkle(mobile);
     rain = createRain(mobile);
+    snow = createSnow(mobile);
     const garden = createWelcomeGarden(shared, ramp);
     ground = [...garden.children, ...landscape.peak.children].filter(
       (object): object is THREE.Mesh =>
@@ -470,9 +482,9 @@ export function mountWelcomeWorld(
       life.root,
       sparkle.root,
       rain.root,
+      snow.flakes,
     );
-    if (menuElement)
-      menu = createMenuBar(host, menuElement, ramp, enterElement);
+    if (menuControls) menu = createMenuOverlay(host, menuControls, ramp);
     scene.traverse((object) => {
       if (
         object instanceof THREE.Mesh &&
@@ -489,9 +501,7 @@ export function mountWelcomeWorld(
     resize();
     present();
     observer.observe(host);
-    // Collapsing the daylight group or reflowing the controls reshapes the board.
-    if (menuElement) observer.observe(menuElement);
-    if (enterElement) observer.observe(enterElement);
+    if (menuControls) menuObserver.observe(menuControls, { childList: true });
     controls.addEventListener('change', requestRender);
     window.addEventListener('keydown', keyDown);
     window.addEventListener('keyup', keyUp);
@@ -525,7 +535,7 @@ export function mountWelcomeWorld(
       },
       setWeather(weather: Weather) {
         if (disposed || lost) return;
-        wetTarget = weather === 'rain' ? 1 : 0;
+        weatherTarget = weather;
         menu?.setWeather(weather);
         requestRender();
       },

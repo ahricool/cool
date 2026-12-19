@@ -10,6 +10,7 @@ import {
   office,
   offeringBox,
   omikuji,
+  sakuraTrees,
   storehouse,
   temizuya,
   terrace,
@@ -325,8 +326,8 @@ function scatterRoofFoliage(
     reach: number;
     kind: 'sakura' | 'maple' | 'bamboo';
   }[] = [
-    { x: -4.55, z: -4.4, reach: 6.2, kind: 'sakura' },
-    { x: 4.95, z: 4.65, reach: 4.2, kind: 'sakura' },
+    { ...sakuraTrees[0]!, reach: 6.2, kind: 'sakura' },
+    { ...sakuraTrees[1]!, reach: 4.2, kind: 'sakura' },
     { x: -5.55, z: 0.85, reach: 4.8, kind: 'maple' },
     { x: 5.55, z: -5.55, reach: 4.6, kind: 'bamboo' },
     { x: 2.55, z: -5.75, reach: 4.4, kind: 'bamboo' },
