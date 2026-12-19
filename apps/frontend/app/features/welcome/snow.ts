@@ -5,7 +5,7 @@ import { seeded } from './toon';
 /** Wind-blown snow in world space, with a denser layer around the courtyard. */
 export function createSnow(mobile: boolean) {
   const random = seeded(1231);
-  const count = mobile ? 6500 : 12000;
+  const count = mobile ? 3250 : 6000;
   const positions = new Float32Array(count * 3);
   const traits = new Float32Array(count * 2);
   for (let i = 0; i < count; i++) {

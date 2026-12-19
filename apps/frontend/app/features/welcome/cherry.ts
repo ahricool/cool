@@ -1,7 +1,32 @@
 import * as THREE from 'three';
 import { sakuraTrees } from './layout';
 import { summitTrees } from './summit';
-import { palette, seeded, type Tone, type ToonBuilder } from './toon';
+import {
+  cherryTones,
+  palette,
+  seeded,
+  type Tone,
+  type ToonBuilder,
+} from './toon';
+
+function crown(
+  tones: (typeof cherryTones)[keyof typeof cherryTones],
+  shade: number,
+  mid: number,
+) {
+  const crownColors = [
+    shade,
+    mid,
+    palette[tones.deep],
+    palette[tones.base],
+    palette[tones.light],
+    palette[tones.top],
+  ].map((hex) => new THREE.Color(hex));
+  return { tones, crownColors };
+}
+
+const pink = crown(cherryTones.pink, palette.cherryShade, palette.cherryRose);
+const violet = crown(cherryTones.violet, 0x51438b, palette.heatherShade);
 
 // The court and rim use the same local model. Turn the longest bough
 // towards open space and keep the younger crowns narrower than the old one.
@@ -22,6 +47,7 @@ const cherries = [
   return {
     sacred,
     matrix,
+    colors: !sacred && x < 0 ? violet : pink,
     seed: sacred ? 62243 : Math.round((x + 12) * 7193 + (z + 10) * 463),
   };
 });
@@ -77,11 +103,12 @@ export function cherryPetalStart(i: number) {
   const tip = tree.sacred ? visit : Math.floor(visit / smallCount) * 7;
   const [x, y, z, r] = sprays[tip % sprays.length]!;
   const a = visit * 2.39996;
-  return new THREE.Vector3(
+  const position = new THREE.Vector3(
     x + Math.cos(a) * r * 0.69,
     branchHeight(y, tree.sacred) - 0.34 * r * crownScale(tree.sacred),
     z + Math.sin(a) * r * 0.69,
   ).applyMatrix4(tree.matrix);
+  return { position, color: palette[tree.colors.tones.base] };
 }
 
 // Sweep fluted, tapering cross-sections along a bent branch. Transport the
@@ -222,7 +249,10 @@ function trunk(b: ToonBuilder, sacred: boolean) {
 
 // Build the flowers in colour batches. Each one faces out of its own spray,
 // so the back and underside of the tree have the same detail as the front.
-function makeFlowers(b: ToonBuilder, sacred: boolean) {
+function makeFlowers(
+  b: ToonBuilder,
+  { sacred, colors }: (typeof cherries)[number],
+) {
   const batches = new Map<Tone, number[]>();
   function batch(tone: Tone) {
     if (!batches.has(tone)) batches.set(tone, []);
@@ -278,19 +308,10 @@ function makeFlowers(b: ToonBuilder, sacred: boolean) {
       b.part(geo, tone, 0, 0, 0, { outline: false });
     }
   }
-  return { bloom, finish, sacred };
+  return { bloom, finish, sacred, ...colors };
 }
 
 // Blend by height within the tree and by exposure within each spray.
-const crownColors = [
-  palette.cherryShade,
-  palette.cherryRose,
-  palette.blossomDeep,
-  palette.blossom,
-  palette.blossomLight,
-  palette.cherryWhite,
-].map((hex) => new THREE.Color(hex));
-
 function cluster(
   b: ToonBuilder,
   flowers: ReturnType<typeof makeFlowers>,
@@ -298,6 +319,7 @@ function cluster(
   center: THREE.Vector3,
   r: number,
 ) {
+  const { tones, crownColors } = flowers;
   const phase = random() * tau;
   const height = 0.59 + random() * 0.26;
   // Keep broad spreading boughs but give the flowers a rounded profile.
@@ -347,10 +369,10 @@ function cluster(
     const n = new THREE.Vector3().crossVectors(u, v).normalize();
     pos.add(center).addScaledVector(u, 0.33).addScaledVector(v, 0.33);
     const high = pos.y + 0.34 * n.y > 5.65;
-    const highlight = high ? 'cherryWhite' : 'blossomLight';
-    const accent = high ? 'petalTip' : 'blossomDeep';
+    const highlight = high ? tones.top : tones.light;
+    const accent = high ? tones.tip : tones.deep;
     const tone =
-      random() < 0.22 ? 'cherryWhite' : random() < 0.5 ? highlight : accent;
+      random() < 0.22 ? tones.top : random() < 0.5 ? highlight : accent;
     const size = (0.043 + random() * 0.077) * (flowers.sacred ? 1 : 1.45);
     const a = random() * tau;
     u.normalize();
@@ -369,12 +391,12 @@ function cluster(
         c,
         axis,
         size * (k ? 0.72 : 1),
-        k === 1 ? (high ? 'blossomLight' : 'blossom') : tone,
+        k === 1 ? (high ? tones.light : tones.base) : tone,
         a + k,
       );
     }
   }
-  b.part(geo, 'blossom', ...center.toArray(), {
+  b.part(geo, tones.base, ...center.toArray(), {
     outline: false,
     vertexColors: true,
   });
@@ -388,6 +410,7 @@ function trailingTwig(
   angle: number,
   length: number,
 ) {
+  const { tones } = flowers;
   const out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
   let last = start;
   for (let k = 1; k <= 7; k++) {
@@ -416,7 +439,7 @@ function trailingTwig(
       const bud = end.clone().addScaledVector(n, radius);
       b.ball(
         radius,
-        'blossomDeep',
+        tones.deep,
         ...bud.toArray(),
         [1, 1.15, 1],
         { outline: false },
@@ -427,7 +450,7 @@ function trailingTwig(
           bud.addScaledVector(n, radius * 0.82),
           n,
           radius * 1.46,
-          j ? 'blossomLight' : 'blossom',
+          j ? tones.light : tones.base,
           a,
         );
     }
@@ -435,13 +458,14 @@ function trailingTwig(
 }
 
 export function buildSummitCherries(b: ToonBuilder) {
-  for (const { matrix, sacred, seed } of cherries)
-    b.withTransform(matrix, () => buildCherry(b, sacred, seed));
+  for (const tree of cherries)
+    b.withTransform(tree.matrix, () => buildCherry(b, tree));
 }
 
-function buildCherry(b: ToonBuilder, sacred: boolean, seed: number) {
+function buildCherry(b: ToonBuilder, tree: (typeof cherries)[number]) {
+  const { sacred, seed } = tree;
   trunk(b, sacred);
-  const flowers = makeFlowers(b, sacred);
+  const flowers = makeFlowers(b, tree);
   const random = seeded(seed);
   // Main branch, two subsidiary forks and their terminal sprays.
   const arms: [Limb[], number[]][] = [

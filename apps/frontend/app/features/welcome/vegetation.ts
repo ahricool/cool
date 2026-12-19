@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import type { ToonBuilder, Tone } from './toon';
+import { cherryTones, type ToonBuilder, type Tone } from './toon';
 type Random = () => number;
 export function sakura(
   b: ToonBuilder,
@@ -8,6 +8,7 @@ export function sakura(
   y: number,
   z: number,
   s: number,
+  color: keyof typeof cherryTones,
 ) {
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + 0.4;
@@ -38,7 +39,7 @@ export function sakura(
       0.035 * s,
     );
   }
-  // Billowing canopy: a dome of puffs, paler on top, deeper pink underneath.
+  const tones = cherryTones[color];
   for (let i = 0; i < 30; i++) {
     const a = i * 2.39996 + random() * 0.3;
     const ring = (i + 0.5) / 30;
@@ -49,11 +50,11 @@ export function sakura(
     const tone: Tone =
       level > 2.75
         ? level > 2.98
-          ? 'cherryWhite'
-          : 'blossomLight'
+          ? tones.top
+          : tones.light
         : random() < 0.3
-          ? 'blossomDeep'
-          : 'blossom';
+          ? tones.deep
+          : tones.base;
     b.ball(
       (0.42 + random() * 0.22) * s,
       tone,
@@ -70,7 +71,7 @@ export function sakura(
     const r = 1.35 * s;
     b.ball(
       0.26 * s,
-      'blossomDeep',
+      tones.deep,
       x + Math.cos(a) * r,
       y + 1.95 * s,
       z + Math.sin(a) * r,

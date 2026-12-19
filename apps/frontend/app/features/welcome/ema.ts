@@ -186,14 +186,14 @@ function createSunDoll(
   cordMaterial: THREE.MeshBasicMaterial,
 ) {
   const b = new ToonBuilder();
-  // Neutral highlights and soft grey folds, independent of the warm wood light.
+  // Off-white cotton with a slightly warmer cast in the folds.
   const fabric = new THREE.MeshMatcapMaterial({
     matcap: paint(64, 64, (ctx) => {
       const light = ctx.createRadialGradient(22, 18, 0, 22, 18, 49);
-      light.addColorStop(0.53, '#ffffff');
-      light.addColorStop(0.72, '#f5f5f5');
-      light.addColorStop(0.78, '#dedede');
-      light.addColorStop(1, '#cecece');
+      light.addColorStop(0.46, '#f1eee7');
+      light.addColorStop(0.69, '#e6e2db');
+      light.addColorStop(0.8, '#d2ccc5');
+      light.addColorStop(1, '#c1bcb7');
       ctx.fillStyle = light;
       ctx.fillRect(0, 0, 64, 64);
     }),

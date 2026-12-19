@@ -48,6 +48,10 @@ export const palette = {
   blossom: 0xffbfd5,
   blossomLight: 0xffdde9,
   blossomDeep: 0xf79abb,
+  violetDeep: 0x7867c5,
+  violet: 0x9e84e9,
+  violetLight: 0xc1a6f7,
+  violetTop: 0xe4d2ff,
   azalea: 0xff8fb4,
   /** Sakura pink for painted lettering: richer pink that never sways. */
   blossomPaint: 0xff9ec2,
@@ -92,6 +96,30 @@ export const palette = {
 };
 export type Tone = keyof typeof palette;
 
+export const cherryTones = {
+  pink: {
+    deep: 'blossomDeep',
+    base: 'blossom',
+    light: 'blossomLight',
+    top: 'cherryWhite',
+    tip: 'petalTip',
+  },
+  violet: {
+    deep: 'violetDeep',
+    base: 'violet',
+    light: 'violetLight',
+    top: 'violetTop',
+    tip: 'violetLight',
+  },
+} as const;
+
+const flowerTones: Tone[] = [
+  ...Object.values(cherryTones.pink),
+  ...Object.values(cherryTones.violet),
+  'cherryShade',
+  'cherryRose',
+  'pollen',
+];
 const swaying = new Set<Tone>([
   'leaf',
   'leafLight',
@@ -103,31 +131,13 @@ const swaying = new Set<Tone>([
   'pine',
   'pineLight',
   'twig',
-  'blossom',
-  'blossomLight',
-  'blossomDeep',
-  'cherryShade',
-  'cherryRose',
-  'cherryWhite',
-  'petalTip',
-  'pollen',
+  ...flowerTones,
 ]);
 /** Emissive tones keep their own material so lanterns can glow and flicker. */
 const glowing = new Set<Tone>(['glow', 'lantern', 'shoji']);
 /** Warm lamplight behind paper rather than the paper's own white. */
 const emissiveFor: Partial<Record<Tone, number>> = { shoji: 0xffb866 };
-/** Blossoms share one material that keeps a faint pink of its own after dark. */
-const blossoms = new Set<Tone>([
-  'blossom',
-  'blossomLight',
-  'blossomDeep',
-  'blossomPaint',
-  'cherryShade',
-  'cherryRose',
-  'cherryWhite',
-  'petalTip',
-  'pollen',
-]);
+const blossoms = new Set<Tone>([...flowerTones, 'blossomPaint']);
 
 export interface SharedUniforms {
   time: { value: number };
@@ -135,7 +145,7 @@ export interface SharedUniforms {
   ink: { value: number };
   /** Soft sky-coloured edge light that separates silhouettes, anime style. */
   rim: { value: THREE.Color };
-  /** Self-lit share of blossom colour, so sakura stays pink rather than grey-violet at night. */
+  /** Keep the individual blossom hues visible after dark. */
   blossom: { value: number };
 }
 export const createSharedUniforms = (): SharedUniforms => ({

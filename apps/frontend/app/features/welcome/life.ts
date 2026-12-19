@@ -309,7 +309,6 @@ function buildPetals(count: number) {
   const petals = new THREE.InstancedMesh(
     new THREE.ShapeGeometry(shape),
     new THREE.MeshLambertMaterial({
-      color: palette.blossom,
       side: THREE.DoubleSide,
       emissive: palette.blossomLight,
       emissiveIntensity: 0.25,
@@ -320,7 +319,12 @@ function buildPetals(count: number) {
   petals.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   petals.frustumCulled = false;
   const dummy = new THREE.Object3D();
-  const starts = Array.from({ length: count }, (_, i) => cherryPetalStart(i));
+  const tint = new THREE.Color();
+  const starts = Array.from({ length: count }, (_, i) => {
+    const { position, color } = cherryPetalStart(i);
+    petals.setColorAt(i, tint.setHex(color));
+    return position;
+  });
   return {
     petals,
     update(time: number) {
