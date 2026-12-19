@@ -1,10 +1,11 @@
 import { summitTrees, summitRocks, nearWater, onSummit } from './summit';
 import * as THREE from 'three';
-import { cedar, pine } from './vegetation';
+import { cedar, mapleLeaf, pine } from './vegetation';
 import { buildSummitCherries } from './cherry';
 import { buildRearGarden } from './rear-garden';
 import { buildCats } from './cats';
 import {
+  bambooGroves,
   court,
   courtRadius,
   groundAt,
@@ -275,7 +276,7 @@ function buildCourtyard(b: ToonBuilder, random: Random) {
   komainu(b, 1.3, 1.2, -1);
 }
 
-/** Early-winter Japanese maple (momiji): forked limbs and tiered red-gold clouds. */
+/** Early-winter Japanese maple (momiji): forked limbs with pairs of red-gold leaves. */
 function maple(
   b: ToonBuilder,
   random: Random,
@@ -358,26 +359,55 @@ function maple(
       ] as const,
     },
   ];
+  const leaf = mapleLeaf();
+  const foliage = seeded(36947);
+  const plain = { outline: false };
   for (const bough of boughs) {
     b.beam(bough.from, bough.to, bough.r * s, 'bark', 0.028 * s, {}, 5);
     const [bx, by, bz] = bough.to;
     for (const [dx, dy, dz, radius, tone] of bough.clusters) {
-      b.ball(
-        radius * s,
-        tone,
+      const fork = new THREE.Vector3(
         bx + (dx + (random() - 0.5) * 0.05) * s,
         by + dy * s,
         bz + (dz + (random() - 0.5) * 0.05) * s,
-        [1.38, 0.46, 1.24],
-        {
-          rotation: [
-            (random() - 0.5) * 0.22,
-            random() * Math.PI,
-            (random() - 0.5) * 0.22,
-          ],
-        },
-        1,
       );
+      const lift = 0.1 + random() * 0.35;
+      const phase = random() * Math.PI;
+      const tilt = (random() - 0.5) * 0.48;
+      b.beam(bough.to, fork.toArray(), 0.019 * s, 'twig', 0.01 * s, plain, 4);
+      for (let i = 0; i < 8; i++) {
+        const a = phase + i * 2.4;
+        const length = radius * s * (0.73 + foliage() * 0.52);
+        const tip = fork
+          .clone()
+          .add(
+            new THREE.Vector3(
+              Math.sin(a) * length,
+              (lift + tilt * Math.cos(a) + foliage() * 0.32) * length,
+              Math.cos(a) * length,
+            ),
+          );
+        b.beam(
+          fork.toArray(),
+          tip.toArray(),
+          0.01 * s,
+          'twig',
+          0.004 * s,
+          plain,
+          4,
+        );
+        for (let j = 0; j < 7; j++) {
+          const p = fork.clone().lerp(tip, 0.28 + Math.floor(j / 2) * 0.24);
+          const size = (0.078 + foliage() * 0.047) * s;
+          const yaw =
+            a + (j === 6 ? 0 : (j % 2 ? 1 : -1) * (0.8 + foliage() * 0.68));
+          b.part(leaf, tone, ...p.toArray(), {
+            rotation: [foliage() * 0.9 - 0.46, yaw, foliage() * 0.85 - 0.42],
+            scale: [size, size, size],
+            outline: false,
+          });
+        }
+      }
     }
   }
   // A handful of fallen red-gold maple leaves scattered around its roots.
@@ -440,40 +470,127 @@ function broadleaf(
   }
 }
 
-/** Tall sugi cedar: stacked tiers that read as a dark backdrop for the hall. */
+// A folded blade with a raised midrib and a bowed tip. Both faces are
+// visible as the camera circles the grove.
+function bambooLeaf() {
+  const blade = new THREE.BufferGeometry();
+  blade.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [0, 0, 0, 0.36, 0.06, 0.14, 0.4, 0.11, 0, 0.36, 0.06, -0.14, 1, -0.14, 0],
+      3,
+    ),
+  );
+  const faces = [0, 1, 2, 1, 4, 2, 0, 2, 3, 2, 4, 3];
+  blade.setIndex([...faces, ...faces.reverse()]);
+  return blade;
+}
+
 function bamboo(
   b: ToonBuilder,
   random: Random,
-  x: number,
-  y: number,
-  z: number,
+  { x, z, scale, stems }: (typeof bambooGroves)[keyof typeof bambooGroves],
 ) {
-  for (let i = 0; i < 7; i++) {
-    const px = x + (random() - 0.5) * 0.9,
-      pz = z + (random() - 0.5) * 0.9;
-    const h = 2.6 + random() * 1.1;
-    b.beam(
-      [px, y, pz],
-      [px + (random() - 0.5) * 0.3, y + h, pz + (random() - 0.5) * 0.3],
-      0.045,
-      'leafLight',
-      0.035,
-      {},
-      6,
-    );
-    for (let j = 1; j < 4; j++)
-      b.cylinder(0.05, 0.05, 0.03, 'leafDeep', px, y + (j * h) / 4, pz, 6, {
-        outline: false,
-      });
-    b.ball(
-      0.32 + random() * 0.15,
-      i % 2 ? 'leaf' : 'leafLight',
-      px,
-      y + h - 0.1,
-      pz,
-      [0.8, 1.4, 0.8],
-    );
-  }
+  const frame = new THREE.Matrix4()
+    .makeScale(scale, scale, scale)
+    .setPosition(x, groundAt(x, z), z);
+  b.withTransform(frame, () => {
+    // Keep leaf variation independent of the rest of the courtyard planting.
+    const foliage = seeded(28771);
+    const blade = bambooLeaf();
+    const plain = { outline: false };
+    for (let i = 0; i < stems; i++) {
+      const angle = i * 2.4 + random() * 0.4;
+      const radius = (0.31 + random() * 0.15) * (i === 0 ? 0 : 1);
+      const height =
+        (i === 0 ? 4.18 : 2.5) + random() * (i === 0 ? 0.16 : 1.44);
+      const lean = (i === 0 ? 0.08 : 0.24) + random() * 0.3;
+      const width = 0.042 + random() * 0.018;
+      const phase = random() * Math.PI * 2;
+      const joints = Math.round(height / 0.49);
+      const axis = (t: number) => {
+        const reach = radius + lean * t * (0.55 + 0.45 * t);
+        return new THREE.Vector3(
+          Math.cos(angle) * reach,
+          height * t,
+          Math.sin(angle) * reach,
+        );
+      };
+      for (let j = 1; j <= joints; j++) {
+        const t = j / joints;
+        const p = axis(t);
+        const r = width * (1 - 0.55 * t);
+        b.beam(
+          axis((j - 1) / joints).toArray(),
+          p.toArray(),
+          r + (width * 0.55) / joints,
+          i % 3 ? 'leafLight' : 'leaf',
+          r,
+          plain,
+          8,
+        );
+        if (j < joints)
+          b.beam(
+            axis(t - 0.009).toArray(),
+            axis(t + 0.003).toArray(),
+            r * 1.21,
+            'leafDeep',
+            r * 1.3,
+            plain,
+            8,
+          );
+        if (t < 0.48) continue;
+
+        // Fork near the crown. Side sprays droop, the leading shoot points up.
+        const forks = t < 0.63 ? 1 : j === joints ? 3 : 2;
+        for (let fork = 0; fork < forks; fork++) {
+          const leading = j === joints && !fork;
+          const yaw = phase + j * 2.4 + fork * 2.58;
+          const span = leading
+            ? 0.09
+            : (0.26 + foliage() * 0.25) * (1.45 - 0.7 * t);
+          const tip = p
+            .clone()
+            .add(
+              new THREE.Vector3(
+                span * Math.cos(yaw),
+                leading ? 0.27 : 0.09 + foliage() * 0.21,
+                span * Math.sin(yaw),
+              ),
+            );
+          b.beam(
+            p.toArray(),
+            tip.toArray(),
+            0.018,
+            'leafDeep',
+            0.006,
+            plain,
+            5,
+          );
+          for (let k = -2; k <= 2; k++) {
+            const start = p.clone().lerp(tip, 1 - Math.abs(k) * 0.27);
+            const length = (0.39 + foliage() * 0.25) * (1.22 - t * 0.32);
+            const pitch =
+              (leading ? 1 : 0.26) -
+              0.26 * Math.abs(k) +
+              (foliage() - 0.5) * 0.51;
+            const leaf = blade
+              .clone()
+              .rotateX((foliage() - 0.5) * 1.58)
+              .rotateZ(pitch)
+              .rotateY(-yaw - k * 0.64);
+            const tone =
+              foliage() < t - 0.51 ? 'leafLight' : k % 2 ? 'leafDeep' : 'leaf';
+            b.part(leaf, tone, ...start.toArray(), {
+              outline: false,
+              scale: [length, length, length],
+            });
+          }
+        }
+      }
+    }
+    blade.dispose();
+  });
 }
 
 function shrub(
@@ -691,8 +808,8 @@ export function createWelcomeGarden(
   cedar(b, -1.75, terrace.top, -5.85, 0.9);
   maple(b, random, -5.55, 0, 0.85, 0.92);
   broadleaf(b, random, 2.15, terrace.top, -5.9, 0.85);
-  pine(b, -5.2, 0, 5.15, 0.9);
-  bamboo(b, random, 5.55, 0, -5.55);
+  bamboo(b, seeded(51291), bambooGroves.temizuya);
+  bamboo(b, random, bambooGroves.rear);
   for (const [x, z, s, flowers] of [
     [-5.6, 2.35, 1, true],
     [-5.55, 4.05, 0.9, false],

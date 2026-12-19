@@ -4,7 +4,8 @@ import { addRock } from './rock';
 import { valley } from './layout';
 import { middlePool, plungePool, poolRadius } from './stream';
 import { seeded, type ToonBuilder, type Tone } from './toon';
-import { pine, sakura } from './vegetation';
+import { pine } from './vegetation';
+import { buildLedgeCherry } from './cherry';
 import { rim, nearWater } from './summit';
 
 type Point = THREE.Vector3Tuple;
@@ -205,7 +206,7 @@ function rockBeds(b: ToonBuilder, life: LedgeLife) {
       thicket(b, random, shrub.x, shrub.y, shrub.z, 1.03, facing);
       if (tree === 2) pine(b, x, y - 0.07, z, 1.18);
       if (typeof tree === 'string')
-        sakura(b, random, x, y - 0.06, z, 0.88, tree);
+        buildLedgeCherry(b, random, x, y - 0.06, z, 0.88, tree);
     }
   }
 }
@@ -440,7 +441,15 @@ function peaks(b: ToonBuilder, life: LedgeLife) {
       if (tree === 1) thicket(b, random, tx, y, tz, size * 0.57, dir);
       if (tree === 2) pine(b, tx, y - 0.07, tz, 1 + random() * 0.36);
       if (typeof tree === 'string')
-        sakura(b, random, tx, y - 0.06, tz, 0.73 + random() * 0.26, tree);
+        buildLedgeCherry(
+          b,
+          random,
+          tx,
+          y - 0.06,
+          tz,
+          0.73 + random() * 0.26,
+          tree,
+        );
     }
 }
 

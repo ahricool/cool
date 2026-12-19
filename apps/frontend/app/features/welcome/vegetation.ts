@@ -1,86 +1,5 @@
-import type * as THREE from 'three';
-import { cherryTones, type ToonBuilder, type Tone } from './toon';
-type Random = () => number;
-export function sakura(
-  b: ToonBuilder,
-  random: Random,
-  x: number,
-  y: number,
-  z: number,
-  s: number,
-  color: keyof typeof cherryTones,
-) {
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + 0.4;
-    b.beam(
-      [x, y + 0.25 * s, z],
-      [x + Math.cos(a) * 0.45 * s, y - 0.02, z + Math.sin(a) * 0.45 * s],
-      0.11 * s,
-      'bark',
-      0.05 * s,
-    );
-  }
-  const knee: THREE.Vector3Tuple = [x + 0.18 * s, y + 0.9 * s, z + 0.05 * s];
-  const crown: THREE.Vector3Tuple = [x - 0.05 * s, y + 1.65 * s, z - 0.05 * s];
-  b.beam([x, y - 0.05, z], knee, 0.26 * s, 'bark', 0.19 * s, {}, 9);
-  b.beam(knee, crown, 0.19 * s, 'bark', 0.13 * s, {}, 9);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + random() * 0.5;
-    const reach = (0.9 + random() * 0.45) * s;
-    b.beam(
-      i % 2 ? crown : knee,
-      [
-        x + Math.cos(a) * reach,
-        y + (2.0 + random() * 0.5) * s,
-        z + Math.sin(a) * reach,
-      ],
-      0.09 * s,
-      'bark',
-      0.035 * s,
-    );
-  }
-  const tones = cherryTones[color];
-  for (let i = 0; i < 30; i++) {
-    const a = i * 2.39996 + random() * 0.3;
-    const ring = (i + 0.5) / 30;
-    const r = Math.sqrt(ring) * 1.45 * s;
-    const level = 2.25 + random() * 0.25 + (1 - ring) * 0.75;
-    // Stretch from the lowest buds, leaving the trunk and roots in place.
-    const py = y + (level + (level - 1.95) / 3) * s;
-    const tone: Tone =
-      level > 2.75
-        ? level > 2.98
-          ? tones.top
-          : tones.light
-        : random() < 0.3
-          ? tones.deep
-          : tones.base;
-    b.ball(
-      (0.42 + random() * 0.22) * s,
-      tone,
-      x + Math.cos(a) * r,
-      py,
-      z + Math.sin(a) * r,
-      [1.1, 1.08, 1.1],
-      {},
-      2,
-    );
-  }
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2 + random();
-    const r = 1.35 * s;
-    b.ball(
-      0.26 * s,
-      tones.deep,
-      x + Math.cos(a) * r,
-      y + 1.95 * s,
-      z + Math.sin(a) * r,
-      [1, 1.25, 1],
-      {},
-      2,
-    );
-  }
-}
+import * as THREE from 'three';
+import { seeded, type ToonBuilder } from './toon';
 
 export function cedar(
   b: ToonBuilder,
@@ -112,7 +31,29 @@ export function cedar(
   );
 }
 
-/** Garden pine with flat cloud-pruned pads. */
+// One upturned shoot. Needles fan out from the wood and narrow to a point.
+// Give the two sides a shared light direction to avoid flickering dark specks.
+function pineShoot() {
+  const points: number[] = [];
+  const normals: number[] = [];
+  for (let i = 0; i < 15; i++) {
+    const a = i * 2.4;
+    const dx = Math.cos(a),
+      dz = Math.sin(a);
+    const reach = 0.38 + 0.62 * (i / 14);
+    const tip = [dx * reach + 0.23, 1.12 - 0.87 * reach, dz * reach];
+    const l = [-dz * 0.19, 0, dx * 0.19];
+    const r = [dz * 0.19, 0, -dx * 0.19];
+    points.push(...l, ...tip, ...r, ...r, ...tip, ...l);
+    const normal = new THREE.Vector3(dx * 0.68, 1, dz * 0.68).normalize();
+    for (let j = 0; j < 6; j++) normals.push(...normal);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  return geo;
+}
+
 export function pine(
   b: ToonBuilder,
   x: number,
@@ -120,38 +61,97 @@ export function pine(
   z: number,
   s: number,
 ) {
-  const bend: THREE.Vector3Tuple = [x + 0.35 * s, y + 0.8 * s, z - 0.1 * s];
-  const top: THREE.Vector3Tuple = [x + 0.05 * s, y + 1.65 * s, z];
-  b.beam([x, y, z], bend, 0.16 * s, 'bark', 0.12 * s, {}, 8);
-  b.beam(bend, top, 0.12 * s, 'bark', 0.08 * s, {}, 8);
-  for (const [px, py, pz, r] of [
-    [0.05, 1.85, 0, 0.62],
-    [0.75, 1.25, -0.15, 0.55],
-    [-0.55, 1.45, 0.2, 0.5],
-    [0.2, 1.05, 0.55, 0.42],
-  ] as const) {
-    b.beam(
-      py > 1.6 ? top : bend,
-      [x + px * s, y + (py - 0.05) * s, z + pz * s],
-      0.05 * s,
-      'bark',
-      0.03 * s,
-    );
-    b.ball(
-      r * s,
-      'pine',
-      x + px * s,
-      y + py * s,
-      z + pz * s,
-      [1.25, 0.42, 1.1],
-    );
-    b.ball(
-      r * 0.75 * s,
-      'pineLight',
-      x + px * s,
-      y + (py + 0.12) * s,
-      z + pz * s,
-      [1.2, 0.4, 1.05],
-    );
+  const random = seeded(1 + Math.abs(Math.round(x * 39217 + z * 7817)));
+  const shoot = pineShoot();
+  const frame = new THREE.Matrix4()
+    .makeRotationY(random() * Math.PI * 2)
+    .scale(new THREE.Vector3(s, s, s))
+    .setPosition(x, y, z);
+  b.withTransform(frame, () => {
+    const bend: THREE.Vector3Tuple = [0.35, 0.8, -0.1];
+    const top: THREE.Vector3Tuple = [0.05, 1.65, 0];
+    b.beam([0, -0.05, 0], bend, 0.16, 'bark', 0.12, {}, 8);
+    b.beam(bend, top, 0.12, 'bark', 0.08, {}, 8);
+    // Long horizontal limbs, a shorter back branch and a raised leader.
+    for (const [px, py, pz, r] of [
+      [0.05, 1.85, 0, 0.62],
+      [0.75, 1.25, -0.15, 0.55],
+      [-0.55, 1.45, 0.2, 0.5],
+      [0.2, 1.05, 0.55, 0.42],
+      [-0.19, 1.34, -0.62, 0.37],
+    ] as const) {
+      const joint = new THREE.Vector3(px, py - 0.12, pz);
+      b.beam(
+        py > 1.6 ? top : bend,
+        joint.toArray(),
+        0.063,
+        'bark',
+        0.029,
+        {},
+        6,
+      );
+      const phase = random() * Math.PI * 2;
+      for (let i = 0; i < 13; i++) {
+        const a = phase + i * 2.4;
+        const length = r * (0.48 + random() * 0.65);
+        const tip = joint
+          .clone()
+          .add(
+            new THREE.Vector3(
+              Math.cos(a) * length,
+              0.08 + random() * 0.14,
+              Math.sin(a) * length * 0.86,
+            ),
+          );
+        b.beam(
+          joint.toArray(),
+          tip.toArray(),
+          0.018,
+          'twig',
+          0.007,
+          { outline: false },
+          4,
+        );
+        for (let j = 0; j < 6; j++) {
+          const t = (j + 1) / 6;
+          const p = joint.clone().lerp(tip, t);
+          const size = r * (0.27 + 0.16 * random());
+          const light = p.y > py && random() < 0.62;
+          b.part(shoot, light ? 'pineLight' : 'pine', ...p.toArray(), {
+            rotation: [0, -a + (j % 2 ? 0.83 : -0.83), random() * 0.38 - 0.14],
+            scale: [size, size, size],
+            outline: false,
+          });
+        }
+      }
+    }
+  });
+}
+
+// Five pointed lobes fold down from the midrib, with the stem at the origin.
+export function mapleLeaf() {
+  const edge = [
+    [0, 0],
+    [0.24, 0.18],
+    [0.79, 0.15],
+    [0.46, 0.52],
+    [0.95, 1.04],
+    [0.28, 0.88],
+    [0, 1.66],
+    [-0.28, 0.88],
+    [-0.95, 1.04],
+    [-0.46, 0.52],
+    [-0.79, 0.15],
+    [-0.24, 0.18],
+  ] as const;
+  const points = [0, 0.12, 0.58];
+  const faces: number[] = [];
+  for (const [i, [x, z]] of edge.entries()) {
+    points.push(x, 0.15 * z - 0.16 * Math.abs(x) - 0.13 * z * z, z);
+    faces.push(0, i + 1, ((i + 1) % edge.length) + 1);
   }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geo.setIndex([...faces, ...faces.reverse()]);
+  return geo;
 }

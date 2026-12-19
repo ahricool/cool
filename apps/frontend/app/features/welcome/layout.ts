@@ -30,6 +30,10 @@ export const lanterns = [
 ];
 
 export const temizuya = { x: -3.95, z: 3.35 };
+export const bambooGroves = {
+  rear: { x: 5.55, z: -5.55, scale: 1, stems: 7 },
+  temizuya: { x: -5.2, z: 5.15, scale: 0.54, stems: 5 },
+};
 export const emaRack = { x: 3.15, z: 1.55 };
 export const omikuji = { x: 4.55, z: 2.75 };
 export const noticeBoard = { x: 2.85, z: 5.55 };
