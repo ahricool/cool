@@ -20,7 +20,6 @@ export const adminSettingsMessages: Record<string, string> = {
   字体大小: 'Font size',
   恢复默认: 'Reset to default',
   全站字体: 'Site font',
-  默认字体: 'Default font',
   梦幻泡泡糖果: 'Bubble Candy',
   '春天的故事，慢慢写。': 'Write the stories of spring, one moment at a time.',
   外观: 'Appearance',
