@@ -60,7 +60,7 @@ function tick() {
   if (document.hidden || state.value !== 'ready') return;
   if (now >= weatherUntil) {
     const roll = Math.random();
-    weather.value = roll < 0.25 ? 'snow' : roll < 0.5 ? 'rain' : 'clear';
+    weather.value = roll < 0.1 ? 'snow' : roll < 0.2 ? 'rain' : 'clear';
     weatherUntil = now + WEATHER_MS;
   }
   if (dragging.value) return;

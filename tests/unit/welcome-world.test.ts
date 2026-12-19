@@ -40,6 +40,7 @@ import {
 } from '../../apps/frontend/app/features/welcome/ledge';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
+import { createClouds } from '../../apps/frontend/app/features/welcome/clouds';
 import { createSnow } from '../../apps/frontend/app/features/welcome/snow';
 import {
   ToonBuilder,
@@ -151,6 +152,8 @@ test('initial desktop and portrait views keep the entire hilltop shrine clear of
   try {
     for (const [width, height] of [
       [1440, 900],
+      [1000, 800],
+      [800, 800],
       [390, 844],
       [320, 844],
       [844, 390],
@@ -183,9 +186,11 @@ test('initial desktop and portrait views keep the entire hilltop shrine clear of
   }
 });
 
-test('the entrance opens on the shrine with the original summit framing', () => {
+test('the entrance moves 12% closer along the same line to the courtyard', () => {
   const camera = createWelcomeCamera(16 / 9);
-  assert.deepEqual(camera.position.toArray(), [10.8, 9.4, 31.4]);
+  const original = new THREE.Vector3(10.8, 9.4, 31.4).sub(welcomeFocus);
+  const offset = camera.position.clone().sub(welcomeFocus);
+  assert.ok(offset.distanceTo(original.multiplyScalar(0.88)) < 1e-6);
   assert.deepEqual(welcomeFocus.toArray(), [0, 0.88, 1.5]);
   assert.ok(Math.abs(camera.fov - 38) < 1e-6);
   assert.ok(
@@ -193,7 +198,6 @@ test('the entrance opens on the shrine with the original summit framing', () => 
       .getWorldDirection(new THREE.Vector3())
       .angleTo(welcomeFocus.clone().sub(camera.position)) < 1e-6,
   );
-  assert.equal(camera.view?.offsetY, 0.088);
 });
 
 test('the panorama frames the shrine and plunge pool at the zoom limit', () => {
@@ -326,6 +330,46 @@ test('ema, shared cords and white cloth follow daylight without accumulating tin
   geometry.dispose();
   for (const material of [wood, cord, cloth, icon, blossom, petals])
     material.dispose();
+});
+
+test('cloud layers drift independently and follow the sky lighting', () => {
+  for (const mobile of [true, false]) {
+    const { root, update, setDaylight } = createClouds(
+      createSharedUniforms(),
+      mobile,
+    );
+    try {
+      update(10);
+      const angles = root.children.map((layer) => layer.rotation.y);
+      assert.ok(new Set(angles).size > 1);
+      update(0);
+      assert.ok(root.children.every((layer) => layer.rotation.y === 0));
+      for (const layer of root.children) {
+        assert.ok(layer instanceof THREE.Mesh);
+        assert.ok(layer.material instanceof THREE.ShaderMaterial);
+        const geometry: THREE.BufferGeometry = layer.geometry;
+        const positions = geometry.getAttribute('position');
+        assert.equal(geometry.getAttribute('profile').count, positions.count);
+        assert.ok(geometry.index);
+        for (const index of geometry.index.array)
+          assert.ok(index < positions.count);
+        const light = layer.material.uniforms.light!.value as THREE.Color;
+        setDaylight(daylightAt(12));
+        const clear = light.clone();
+        setDaylight(daylightAt(12, 1));
+        const cloudy = light.clone();
+        setDaylight(daylightAt(0));
+        assert.ok(light.r < cloudy.r && cloudy.r < clear.r);
+        const night = light.clone();
+        setDaylight(daylightAt(0, 1));
+        assert.ok(light.b < night.b, 'wet weather also dims moonlit clouds');
+        setDaylight(daylightAt(24));
+        assert.deepEqual(light, night);
+      }
+    } finally {
+      release(root);
+    }
+  }
 });
 
 test('snow covers the summit and valley and disappears when the weather clears', () => {

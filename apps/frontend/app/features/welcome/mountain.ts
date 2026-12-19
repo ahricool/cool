@@ -4,7 +4,8 @@ import { addRock } from './rock';
 import { valley } from './layout';
 import { middlePool, plungePool, poolRadius } from './stream';
 import { seeded, type ToonBuilder, type Tone } from './toon';
-import { pine } from './vegetation';
+import { brush, trailingIvy } from './groundcover';
+import { forestTree, pine } from './vegetation';
 import { buildLedgeCherry } from './cherry';
 import { rim, nearWater } from './summit';
 
@@ -221,7 +222,9 @@ function thicket(
   size: number,
   angle: number,
 ) {
-  const cool = random() < 0.31;
+  const violet = random() < 0.31;
+  const colour =
+    y <= meadowHeight(x, z) ? 'green' : violet ? 'violet' : 'turquoise';
   const s = Math.sin(angle),
     c = Math.cos(angle);
   for (let i = 0; i < 14; i++) {
@@ -232,37 +235,17 @@ function thicket(
     const r = size * (0.22 + random() * 0.31);
     const rise =
       size * (0.29 + random() * 0.5) * (1 - (0.55 * Math.abs(along)) / size);
-    b.ball(
-      r,
-      cool ? 'heatherShade' : 'cliffLeaf',
-      px,
-      y + rise * 0.35 - 0.05,
-      pz,
-      [1.07, 1.24, 0.96],
-      { outline: false },
-      0,
+    const py = y + rise * 0.42 - 0.055;
+    b.beam(
+      [x, y - size * 0.12, z],
+      [px, py + r * 0.29, pz],
+      r * 0.065,
+      'pine',
+      r * 0.036,
+      { still: true, outline: false },
+      4,
     );
-    b.ball(
-      r * 0.79,
-      cool ? 'heather' : 'cliffBrush',
-      px,
-      y + rise * 0.77,
-      pz,
-      [1.13, 0.94, 1.06],
-      { outline: false },
-      0,
-    );
-    if (i % 3 === 0)
-      b.ball(
-        r * 0.49,
-        cool ? 'flowerTip' : 'cliffTip',
-        px,
-        y + rise * 0.77 + r * 0.54,
-        pz,
-        [1.35, 0.83, 1],
-        { outline: false },
-        0,
-      );
+    brush(b, px, py, pz, r, colour);
   }
 }
 
@@ -504,27 +487,8 @@ function foothills(b: ToonBuilder) {
       const px = x + Math.cos(k * 2.4) * s * random() * 1.56,
         pz = z + Math.sin(k * 2.4) * s * random() * 1.36;
       const py = meadowHeight(px, pz);
-      b.ball(
-        (0.32 + random() * 0.42) * s,
-        'shrubGreen',
-        px,
-        py,
-        pz,
-        [1.15, 0.62, 1],
-        { outline: false },
-        0,
-      );
-      if (k % 2)
-        b.ball(
-          0.14 * s,
-          i % 3 ? 'azalea' : 'blossomPaint',
-          px,
-          py + 0.26 * s,
-          pz,
-          [1.6, 1, 1.22],
-          { outline: false },
-          0,
-        );
+      const radius = (0.32 + random() * 0.42) * s;
+      brush(b, px, py - 0.085 * s, pz, radius, 'green');
     }
   }
 }
@@ -576,34 +540,15 @@ export function buildMountain(b: ToonBuilder) {
           Math.atan2(z - nz, nx - x),
         );
       if (random() < (patch ? 0.72 : 0.16)) {
-        b.ball(
-          r,
-          i % 3 ? 'shrubDeep' : 'shrubGreen',
-          px,
-          -0.12 + random() * 0.14,
-          pz,
-          [1.21, 0.81, 1.15],
-          { outline: false },
-          1,
-        );
+        brush(b, px, -0.09 + random() * 0.09, pz, r, 'green', true);
         const length = 2 + Math.floor(random() * 7);
         if (j % 2 === 0)
-          for (let k = 1; k <= length; k++)
-            b.ball(
-              0.19 - 0.014 * k,
-              'leafDeep',
-              px * 1.045,
-              -k * 0.21,
-              pz * 1.054,
-              [1.1, 1.54, 1],
-              { outline: false },
-              0,
-            );
+          trailingIvy(b, px, pz, Math.atan2(nz - z, x - nx), length * 0.21);
       }
     }
   }
-  // Broad banks of coloured shrubs along the foot of the exposed slabs.
-  const brush = seeded(721);
+  // Broad banks of green shrubs along the foot of the exposed slabs.
+  const footBrush = seeded(721);
   for (const [x, z, size] of [
     [-5.18, 14.29, 1.03],
     [-2.8, 14.1, 1.26],
@@ -617,7 +562,7 @@ export function buildMountain(b: ToonBuilder) {
     [24.8, 3.6, 1.24],
     [26.3, 2.7, 1.15],
   ] as const)
-    thicket(b, brush, x, meadowHeight(x, z), z, size, brush() * 0.7);
+    thicket(b, footBrush, x, meadowHeight(x, z), z, size, footBrush() * 0.7);
   // Thin the outer forest more heavily without moving any surviving trees.
   const keepTree = seeded(743);
   const trunks: [number, number][] = [];
@@ -640,44 +585,7 @@ export function buildMountain(b: ToonBuilder) {
       continue;
     trunks.push([x, z]);
     const y = meadowHeight(x, z) - 0.14;
-    b.cylinder(0.18 * s, 0.1 * s, s, 'bark', x, y + s * 0.45, z, 5, {
-      outline: false,
-    });
-    if (i % 3 === 0) {
-      b.ball(
-        1.21 * s,
-        'forest',
-        x,
-        y + 1.36 * s,
-        z,
-        [1, 1.38, 1],
-        { outline: false },
-        1,
-      );
-      b.ball(
-        s,
-        'shrubDeep',
-        x,
-        y + 1.92 * s,
-        z,
-        [1.18, 1.03, 1.14],
-        { outline: false },
-        1,
-      );
-      continue;
-    }
-    for (let j = 0; j < 3; j++)
-      b.cylinder(
-        (0.93 - 0.18 * j) * s,
-        0,
-        s * 1.76,
-        j === 0 ? 'forest' : j === 1 ? 'pine' : 'pineLight',
-        x,
-        y + s * (1.38 + j * 0.56),
-        z,
-        7,
-        { outline: false },
-      );
+    forestTree(b, x, y, z, s, i % 3 === 0);
   }
   return ledges;
 }

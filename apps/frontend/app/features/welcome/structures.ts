@@ -879,6 +879,18 @@ export function buildHall(b: ToonBuilder) {
     b.box(0.06, 0.44, 0.06, 'gold', ox + sx * 0.46, T + 0.22, oz + 0.22, {
       outline: false,
     });
+  for (const side of [-1, 1])
+    for (const dy of [0.06, 0.38])
+      b.ball(
+        0.014,
+        'woodDark',
+        ox + side * 0.46,
+        T + dy,
+        oz + 0.25,
+        [1, 1, 0.55],
+        { outline: false },
+        0,
+      );
   b.box(0.5, 0.2, 0.02, 'woodLight', ox, T + 0.24, oz + 0.225, {
     outline: false,
   });
@@ -1074,10 +1086,22 @@ export function buildOffice(b: ToonBuilder) {
     [x - 1.25, 0.17, z + 2.55],
     [x - 1.25, 0.5, z + 2.55],
     [x - 0.9, 0.17, z + 2.75],
-  ] as const)
-    b.box(0.34, 0.34, 0.34, 'woodLight', cx, cy, cz, {
-      rotation: [0, cx * 0.4, 0],
-    });
+  ] as const) {
+    const crate = frame(b, cx, cy, cz, cx * 0.4);
+    crate.box(0.32, 0.32, 0.32, 'woodLight', 0, 0, 0);
+    for (const y of [-0.136, 0.136])
+      crate.box(0.334, 0.044, 0.334, 'wood', 0, y, 0, { outline: false });
+    for (const side of [-1, 1]) {
+      crate.box(0.36, 0.036, 0.012, 'wood', 0, 0, side * 0.162, {
+        rotation: [0, 0, 0.75],
+        outline: false,
+      });
+      crate.box(0.012, 0.036, 0.36, 'wood', side * 0.162, 0, 0, {
+        rotation: [-0.75, 0, 0],
+        outline: false,
+      });
+    }
+  }
   for (const [sx, sy] of [
     [-0.24, 0.2],
     [0.24, 0.2],
@@ -1207,6 +1231,12 @@ export function buildTorii(b: ToonBuilder) {
   for (const side of [-1, 1]) {
     const px = side * half;
     b.cylinder(0.2, 0.18, 0.28, 'roofEdge', px, 0.14, z, 12);
+    b.cylinder(0.184, 0.184, 0.025, 'gold', px, 0.24, z, 12, {
+      outline: false,
+    });
+    b.cylinder(0.183, 0.144, 0.043, 'roofEdge', px, 0.29, z, 12, {
+      outline: false,
+    });
     b.cylinder(0.14, 0.12, H - 0.25, 'red', px, (H + 0.25) / 2, z, 12);
   }
   b.box(half * 2 + 0.55, 0.15, 0.13, 'red', 0, H - 0.72, z);
@@ -1276,27 +1306,108 @@ export function buildLantern(
   base: number,
   z: number,
 ) {
-  b.cylinder(0.24, 0.26, 0.12, 'stone', x, base + 0.06, z, 6);
-  b.cylinder(0.12, 0.17, 0.12, 'stoneLight', x, base + 0.17, z, 6);
-  b.cylinder(0.075, 0.09, 0.42, 'stone', x, base + 0.44, z, 10);
-  b.cylinder(0.2, 0.15, 0.1, 'stoneLight', x, base + 0.7, z, 6);
-  b.box(0.27, 0.24, 0.27, 'stone', x, base + 0.87, z);
-  for (const [dx, dz, ry] of [
-    [0, 0.13, 0],
-    [0, -0.13, 0],
-    [0.13, 0, Math.PI / 2],
-    [-0.13, 0, Math.PI / 2],
+  const plain = { outline: false };
+  // Stepped foot, flared column and an upswept hexagonal stone cap.
+  const carved = (profile: [number, number][], tone: Tone, sides = 8) =>
+    b.part(
+      new THREE.LatheGeometry(
+        profile.map(([r, h]) => new THREE.Vector2(r, h)),
+        sides,
+      ),
+      tone,
+      x,
+      base,
+      z,
+    );
+  carved(
+    [
+      [0, 0],
+      [0.25, 0],
+      [0.25, 0.08],
+      [0.21, 0.13],
+      [0.16, 0.135],
+      [0.105, 0.22],
+      [0.076, 0.28],
+      [0.074, 0.57],
+      [0.12, 0.65],
+      [0.21, 0.7],
+      [0.21, 0.755],
+      [0, 0.755],
+    ],
+    'stone',
+  );
+  for (const [y, r] of [
+    [0.15, 0.17],
+    [0.25, 0.107],
+    [0.62, 0.112],
+    [0.735, 0.22],
   ] as const)
-    b.box(0.13, 0.13, 0.03, 'glow', x + dx, base + 0.88, z + dz, {
-      rotation: [0, ry, 0],
-      outline: false,
-    });
-  b.cylinder(0.33, 0.07, 0.17, 'stoneLight', x, base + 1.07, z, 6);
-  b.cylinder(0.31, 0.31, 0.04, 'stone', x, base + 0.99, z, 6, {
-    outline: false,
-  });
-  // Seated into the roof tip so the flame below never lights its underside.
-  b.ball(0.07, 'stone', x, base + 1.18, z, [1, 1.3, 1]);
+    b.cylinder(r, r, 0.03, 'stoneLight', x, base + y, z, 8, plain);
+  b.box(0.254, 0.24, 0.254, 'glow', x, base + 0.87, z, plain);
+  for (const dy of [0.775, 0.958])
+    b.box(0.308, 0.055, 0.308, 'stoneLight', x, base + dy, z, plain);
+  for (const side of [-1, 1]) {
+    for (const end of [-1, 1])
+      b.box(
+        0.052,
+        0.24,
+        0.052,
+        'stone',
+        x + side * 0.117,
+        base + 0.87,
+        z + end * 0.117,
+        plain,
+      );
+
+    for (const t of [-0.043, 0.043]) {
+      b.box(
+        0.013,
+        0.18,
+        0.016,
+        'stoneDark',
+        x + t,
+        base + 0.87,
+        z + side * 0.132,
+        plain,
+      );
+      b.box(
+        0.016,
+        0.18,
+        0.013,
+        'stoneDark',
+        x + side * 0.132,
+        base + 0.87,
+        z + t,
+        plain,
+      );
+    }
+  }
+  carved(
+    [
+      [0, 0.98],
+      [0.2, 0.98],
+      [0.334, 1.025],
+      [0.34, 1.055],
+      [0.24, 1.062],
+      [0.15, 1.094],
+      [0.076, 1.16],
+      [0, 1.16],
+    ],
+    'stoneLight',
+    6,
+  );
+  carved(
+    [
+      [0, 1.15],
+      [0.092, 1.15],
+      [0.082, 1.179],
+      [0.048, 1.19],
+      [0.066, 1.226],
+      [0.055, 1.258],
+      [0, 1.313],
+    ],
+    'stone',
+  );
 }
 
 export function smallGable(
@@ -1442,21 +1553,34 @@ export function buildOmikuji(b: ToonBuilder) {
   const { x, z } = omikuji;
   for (const px of [-0.42, 0.42])
     b.box(0.08, 1.0, 0.08, 'woodDark', x + px, 0.5, z);
+  const random = seeded(610);
   for (const y of [0.92, 0.7, 0.48]) {
     b.beam([x - 0.42, y, z], [x + 0.42, y, z], 0.01, 'woodDark', 0.01, {
       outline: false,
     });
-    for (let i = 0; i < 6; i++)
-      b.box(
-        0.045,
-        0.08,
-        0.03,
-        'white',
-        x - 0.32 + i * 0.13 + (y % 0.2) * 0.2,
-        y - 0.01,
-        z,
-        { rotation: [0, 0, 0.3 - (i % 3) * 0.3] },
-      );
+    // Folded paper fortunes tied around the cord with two loose ends.
+    for (let i = 0; i < 6; i++) {
+      const px = x - 0.32 + i * 0.13 + (random() - 0.5) * 0.034;
+      const tilt = (random() - 0.5) * 0.87;
+      for (const side of [-1, 1]) {
+        const h = 0.052 + random() * 0.043;
+        const a = tilt + side * 0.4;
+        b.box(
+          0.043,
+          h,
+          0.009,
+          i % 3 ? 'paper' : 'white',
+          px + side * Math.sin(a) * h * 0.48,
+          y - side * Math.cos(a) * h * 0.48,
+          z + 0.012,
+          { outline: false, rotation: [0, side * 0.28, a] },
+        );
+      }
+      b.box(0.056, 0.032, 0.038, 'white', px, y, z + 0.007, {
+        outline: false,
+        rotation: [0, 0, -0.5 + tilt],
+      });
+    }
   }
 }
 
@@ -1472,7 +1596,44 @@ export function buildNoticeBoard(b: ToonBuilder) {
     [0.08, 0.88, 0.26, 0.3, 'white'],
     [0.34, 0.95, 0.2, 0.26, 'blossomLight'],
     [0.25, 0.7, 0.3, 0.12, 'red'],
-  ] as const)
-    local.box(w, h, 0.02, tone, px, py, 0.06);
+  ] as const) {
+    local.box(w, h, 0.012, tone, px, py, tone === 'red' ? 0.068 : 0.06, {
+      outline: false,
+    });
+    local.box(
+      0.023,
+      0.023,
+      0.009,
+      'gold',
+      px,
+      py + h * 0.4,
+      tone === 'red' ? 0.076 : 0.069,
+      { outline: false },
+    );
+    if (tone === 'red') continue;
+    for (let i = 0; i < 4; i++) {
+      const length = h * (0.55 - (i % 3) * 0.084);
+      local.box(
+        i === 0 ? 0.017 : 0.009,
+        length,
+        0.004,
+        'woodDark',
+        px + w * (0.32 - i * 0.17),
+        py + h * 0.25 - length / 2,
+        0.068,
+        { outline: false },
+      );
+    }
+    local.box(
+      0.039,
+      0.037,
+      0.004,
+      'redDark',
+      px - w * 0.32,
+      py - h * 0.29,
+      0.068,
+      { outline: false },
+    );
+  }
   smallGable(b, x, 1.42, z, 1.35, 0.5, ry);
 }

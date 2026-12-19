@@ -180,3 +180,84 @@ export function mapleLeaf() {
   geo.setIndex([...faces, ...faces.reverse()]);
   return geo;
 }
+
+// Broken branch tips read as foliage through the mist, even from overhead.
+function forestTier() {
+  const points = [0, 1, 0, 0, 0.17, 0];
+  const indices: number[] = [];
+  const random = seeded(854);
+  const count = 24;
+  for (let i = 0; i < count; i++) {
+    const a = (i * Math.PI * 2) / count;
+    const r = (i % 2 ? 0.54 : 0.82) + random() * 0.28;
+    points.push(
+      r * Math.cos(a),
+      0.68 * (1 - r) + random() * 0.11,
+      r * Math.sin(a),
+    );
+    const next = 2 + ((i + 1) % count);
+    indices.push(0, next, i + 2, 1, i + 2, next);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+const tier = forestTier();
+
+export function forestTree(
+  b: ToonBuilder,
+  x: number,
+  y: number,
+  z: number,
+  s: number,
+  broad: boolean,
+) {
+  const random = seeded(1 + Math.abs(Math.round(941 * x + 3907 * z)));
+  const plain = { outline: false, still: true };
+  b.cylinder(
+    0.14 * s,
+    0.075 * s,
+    1.7 * s,
+    'bark',
+    x,
+    y + 0.85 * s,
+    z,
+    5,
+    plain,
+  );
+  if (broad) {
+    for (let i = 0; i < 8; i++) {
+      const a = i * 2.4 + x;
+      const r = s * 0.58 * Math.sqrt(i / 8);
+      const size = s * (0.57 + random() * 0.22);
+      b.ball(
+        size,
+        i < 2 ? 'shrubGreen' : i < 5 ? 'shrubDeep' : 'forest',
+        x + r * Math.cos(a),
+        y + s * (2.46 - i * 0.16),
+        z + r * Math.sin(a),
+        [1, 1.24, 1],
+        { ...plain, rotation: [0, a, 0.26] },
+        0,
+      );
+    }
+    return;
+  }
+  for (let i = 0; i < 5; i++) {
+    const r = s * (1.03 - i * 0.16) * (0.86 + random() * 0.28);
+    b.part(
+      tier,
+      i === 4 ? 'pineLight' : i < 2 ? 'forest' : 'pine',
+      x,
+      y + s * (0.39 + i * 0.43),
+      z,
+      {
+        ...plain,
+        rotation: [0, random() * 6.28, random() * 0.18 - 0.09],
+        scale: [r, s * (1.32 - i * 0.09), r],
+      },
+    );
+  }
+}

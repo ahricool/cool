@@ -455,7 +455,6 @@ export function mountWelcomeWorld(
     const hour = hourNow;
     const cloud = Math.min(1, wet + snowfall);
     daylight.setHour(hour, cloud);
-    sky.setWeather(cloud);
     sky.setDaylight(daylight.state);
     menu?.setDaylight(daylight.state);
     bloomStrength = welcomeBloom(daylight.state.lampIntensity, mobile);
@@ -463,7 +462,7 @@ export function mountWelcomeWorld(
     life.setGlow(daylight.state, renderer.getPixelRatio());
   }
   try {
-    sky = createSky(shared, ramp, mobile);
+    sky = createSky(shared, mobile);
     landscape = createLandscape(shared, ramp, mobile);
     life = createGardenLife(shared, ramp, mobile, landscape.ledges);
     sparkle = createSparkle(mobile);

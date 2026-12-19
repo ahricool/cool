@@ -60,31 +60,44 @@ function buildDangling(shared: SharedUniforms, ramp: THREE.Texture) {
     bellRope.z,
     1.3,
   ];
-  const segments = 9;
-  const span = (bellRope.top - bellRope.bottom) / segments;
-  for (let i = 0; i < segments; i++)
-    b.cylinder(
-      0.04,
-      0.04,
-      span + 0.005,
-      i % 2 ? 'white' : 'red',
-      bellRope.x,
-      bellRope.top - span * (i + 0.5),
-      bellRope.z,
-      8,
-      { dangle: ropeHook, rotation: [0, i * 0.6, 0] },
+  // Both strands and the fringe share one pivot as the rope swings.
+  const { x: rx, z: rz, top, bottom } = bellRope;
+  for (const side of [-1, 1]) {
+    const points = Array.from({ length: 81 }, (_, i) => {
+      const a = (i * Math.PI) / 8;
+      return new THREE.Vector3(
+        rx + side * 0.022 * Math.cos(a),
+        top - ((top - bottom) * i) / 80,
+        rz + side * 0.022 * Math.sin(a),
+      );
+    });
+    b.part(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 80, 0.025, 7),
+      side > 0 ? 'white' : 'red',
+      0,
+      0,
+      0,
+      { dangle: ropeHook, outline: false },
     );
-  b.cylinder(
-    0.07,
-    0.03,
-    0.16,
-    'red',
-    bellRope.x,
-    bellRope.bottom - 0.08,
-    bellRope.z,
-    8,
-    { dangle: ropeHook },
-  );
+  }
+  b.cylinder(0.053, 0.048, 0.067, 'gold', rx, bottom, rz, 10, {
+    dangle: ropeHook,
+    outline: false,
+  });
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6;
+    const dx = Math.cos(a),
+      dz = Math.sin(a);
+    b.beam(
+      [rx + dx * 0.024, bottom - 0.024, rz + dz * 0.024],
+      [rx + dx * 0.06, bottom - 0.16 + (i % 3) * 0.008, rz + dz * 0.06],
+      0.016,
+      i % 3 ? 'red' : 'redDark',
+      0.018,
+      { dangle: ropeHook, outline: false },
+      5,
+    );
+  }
 
   // Ema plaques, each on its own hook.
   for (const [y, count] of [
@@ -126,10 +139,16 @@ function buildDangling(shared: SharedUniforms, ramp: THREE.Texture) {
         z + 0.022,
         { dangle, outline: false },
       );
-      b.box(0.008, 0.06, 0.008, 'red', x, y - 0.035, z + 0.01, {
-        dangle,
-        outline: false,
-      });
+      for (const side of [-1, 1])
+        b.beam(
+          [x + side * 0.028, y, z],
+          [x, y - 0.078, z + 0.021],
+          0.005,
+          'red',
+          0.005,
+          { dangle, outline: false },
+          5,
+        );
     }
 
   // Festival paper lanterns under the eaves.
@@ -140,7 +159,16 @@ function buildDangling(shared: SharedUniforms, ramp: THREE.Texture) {
       z,
       random() * 6,
     ];
-    b.ball(0.13, 'lantern', x, y, z, [1, 1.3, 1], { dangle }, 2);
+    const profile = Array.from({ length: 25 }, (_, i) => {
+      const t = i / 12 - 1;
+      return new THREE.Vector2(
+        0.13 * Math.sqrt(1 - 0.75 * t * t) + (i % 2) * 0.005,
+        t * 0.16,
+      );
+    });
+    b.part(new THREE.LatheGeometry(profile, 16), 'lantern', x, y, z, {
+      dangle,
+    });
     for (const dy of [-0.16, 0.16])
       b.cylinder(0.075, 0.075, 0.04, 'roofEdge', x, y + dy, z, 10, {
         dangle,
@@ -150,12 +178,15 @@ function buildDangling(shared: SharedUniforms, ramp: THREE.Texture) {
       dangle,
       outline: false,
     });
-    for (let i = -1; i <= 1; i++)
-      b.cylinder(0.131, 0.131, 0.012, 'redDark', x, y + i * 0.07, z, 12, {
+    for (const dy of [-0.107, 0.107])
+      b.cylinder(0.113, 0.113, 0.012, 'redDark', x, y + dy, z, 16, {
         dangle,
         outline: false,
-        scale: [1, 1, 1],
       });
+    b.cylinder(0.037, 0.022, 0.062, 'gold', x, y - 0.205, z, 8, {
+      dangle,
+      outline: false,
+    });
   };
   chochin(hall.x - 1.62, canopy.top - 0.42, canopy.z - 0.2);
   chochin(hall.x + 1.62, canopy.top - 0.42, canopy.z - 0.2);
@@ -215,30 +246,40 @@ function buildGrass(
   count: number,
   ledges: THREE.Vector3[],
 ) {
-  const blades: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < 3; k++) {
-    const blade = new THREE.BufferGeometry();
-    const lean = (k - 1) * 0.04;
-    blade.setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(
-        [-0.028, 0, 0, 0.028, 0, 0, lean, 0.17 - k * 0.02, 0.01],
-        3,
-      ),
+  // Splayed blades bend at the shoulder. The pale tips sway most in wind.
+  const positions: number[] = [],
+    normals: number[] = [],
+    colors: number[] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4;
+    const x = Math.cos(a),
+      z = Math.sin(a);
+    const h = 0.21 - i * 0.014;
+    const reach = 0.044 + i * 0.017;
+    const edge = (t: number, w: number) => [
+      x * reach * (0.14 + t * t) - z * w,
+      t * h,
+      z * reach * (0.14 + t * t) + x * w,
+    ];
+    const l = edge(0, -0.019),
+      r = edge(0, 0.019);
+    const a1 = edge(0.6, -0.014),
+      a2 = edge(0.6, 0.014);
+    positions.push(
+      ...l,
+      ...r,
+      ...a1,
+      ...r,
+      ...a2,
+      ...a1,
+      ...a1,
+      ...a2,
+      ...edge(1, 0),
     );
-    blade.setAttribute(
-      'normal',
-      new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3),
-    );
-    blade.rotateY((k * Math.PI) / 3);
-    blades.push(blade);
-  }
-  const positions: number[] = [];
-  const normals: number[] = [];
-  for (const blade of blades) {
-    positions.push(...blade.getAttribute('position').array);
-    normals.push(...blade.getAttribute('normal').array);
-    blade.dispose();
+    for (const t of [0, 0, 0.6, 0, 0.6, 0.6, 0.6, 0.6, 1]) {
+      normals.push(0, 1, 0);
+      colors.push(0.44 + t * 0.81, 0.64 + t * 0.49, 0.56 + t * 0.33);
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
@@ -246,9 +287,11 @@ function buildGrass(
     new THREE.Float32BufferAttribute(positions, 3),
   );
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   const material = new THREE.MeshToonMaterial({
     gradientMap: ramp,
     side: THREE.DoubleSide,
+    vertexColors: true,
   });
   material.name = 'grass-tufts';
   material.onBeforeCompile = (shader) => {

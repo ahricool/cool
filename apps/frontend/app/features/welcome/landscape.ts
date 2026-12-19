@@ -341,7 +341,7 @@ export function createLandscape(
     },
     /** Lamplight on the ground, 0 by day; follows the lantern flicker. */
     setLamps(intensity: number) {
-      pools.glow.value = Math.min(1, intensity / 2.4) * 0.3;
+      pools.glow.value = Math.min(1, intensity / 2.4) * 0.16;
       pools.root.visible = pools.glow.value > 0.005;
     },
   };

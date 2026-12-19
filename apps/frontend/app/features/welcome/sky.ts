@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Daylight } from './daylight';
-import { seeded, ToonBuilder, type SharedUniforms } from './toon';
+import { createClouds } from './clouds';
+import type { SharedUniforms } from './toon';
 
 /**
  * The sun and moon cross the backdrop the default camera looks at: up from
@@ -24,15 +25,8 @@ function skyPath(arc: number, target: THREE.Vector3) {
     .setY(Math.sin(up))
     .normalize();
 }
-const clearCloud = new THREE.Color(0xffffff);
-const rainCloud = new THREE.Color(0x9ea7b6);
-
 /** Three-band dome with moon and stars, and slow high clouds. */
-export function createSky(
-  shared: SharedUniforms,
-  ramp: THREE.Texture,
-  mobile: boolean,
-) {
+export function createSky(shared: SharedUniforms, mobile: boolean) {
   const root = new THREE.Group();
   root.name = 'welcome-sky';
   const uniforms = {
@@ -120,88 +114,8 @@ export function createSky(
   dome.frustumCulled = false;
   root.add(dome);
 
-  // Toon clouds: soft puffs without ink lines, slowly orbiting the miniature.
-  const random = seeded(77);
-  const b = new ToonBuilder();
-  const puffs = (x: number, y: number, z: number, s: number) => {
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2;
-      const r = (0.4 + random() * 0.8) * s;
-      b.ball(
-        (0.75 + random() * 0.6) * s,
-        'cloud',
-        x + Math.cos(a) * r * 1.6,
-        y + random() * 0.3 * s,
-        z + Math.sin(a) * r,
-        [1.25, 0.62, 1],
-        { outline: false },
-        2,
-      );
-    }
-    b.ball(
-      1.1 * s,
-      'cloud',
-      x,
-      y + 0.45 * s,
-      z,
-      [1.3, 0.75, 1.1],
-      { outline: false },
-      2,
-    );
-  };
-  // A few high clouds drifting above the mountain ridges.
-  const count = mobile ? 6 : 10;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + random() * 0.4;
-    const r = 66 + random() * 8;
-    puffs(
-      Math.cos(a) * r,
-      14 + random() * 7,
-      Math.sin(a) * r,
-      1.6 + random() * 1.1,
-    );
-  }
-  // Low banks of mist drift well below the temple, leaving the summit clear.
-  for (let i = 0; i < 23; i++) {
-    const a = i * 2.4,
-      r = 49 + random() * 11;
-    puffs(
-      Math.cos(a) * r,
-      -16 + random() * 5,
-      Math.sin(a) * r,
-      1.35 + random() * 1.95,
-    );
-  }
-  const clouds = b.build(shared, ramp, { castShadow: false });
-  clouds.name = 'clouds';
-  const cloudPaint: THREE.MeshToonMaterial[] = [];
-  clouds.traverse((object) => {
-    object.castShadow = false;
-    object.receiveShadow = false;
-    if (
-      object instanceof THREE.Mesh &&
-      object.material instanceof THREE.MeshToonMaterial
-    ) {
-      // These are distant clouds. Fade a bank before it crosses the camera on
-      // an orbit from the summit down to the foot of the mountain.
-      const material = object.material;
-      const compile = material.onBeforeCompile;
-      material.transparent = true;
-      material.customProgramCacheKey = () => 'welcome-distant-clouds';
-      material.onBeforeCompile = (shader, renderer) => {
-        compile.call(material, shader, renderer);
-        shader.fragmentShader = shader.fragmentShader.replace(
-          '#include <opaque_fragment>',
-          `
-          diffuseColor.a *= smoothstep(32.,51.,length(vViewPosition));
-          if(diffuseColor.a<.01) discard;
-          #include <opaque_fragment>`,
-        );
-      };
-      cloudPaint.push(material);
-    }
-  });
-  root.add(clouds);
+  const clouds = createClouds(shared, mobile);
+  root.add(clouds.root);
 
   return {
     root,
@@ -218,15 +132,8 @@ export function createSky(
       uniforms.moonShown.value = shown(uniforms.moon.value);
       uniforms.haze.value = state.haze;
       uniforms.night.value = state.stars;
+      clouds.setDaylight(state);
     },
-    /** Rain greys the clouds. */
-    setWeather(wet: number) {
-      for (const material of cloudPaint)
-        material.color.copy(clearCloud).lerp(rainCloud, wet);
-    },
-    update(time: number) {
-      clouds.rotation.y = time * 0.006;
-      clouds.position.y = Math.sin(time * 0.1) * 0.15;
-    },
+    update: clouds.update,
   };
 }
