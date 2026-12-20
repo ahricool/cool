@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import '~/assets/fonts/wenkai/wenkai.css';
 import PatternSurface from '~/features/admin/visuals/PatternSurface.vue';
 import PatternAvatar from '~/features/admin/visuals/PatternAvatar.vue';
 import {
@@ -60,16 +59,6 @@ const fields = [
     <el-tab-pane label="sakura" name="sakura">
       <p class="muted">{{ t('以下设置属于 Sakura，切换主题不会清除。') }}</p>
       <section class="appearance-setting">
-        <h3 id="appearance-font-label">{{ t('全站字体') }}</h3>
-        <el-radio-group
-          v-model="model.font"
-          aria-labelledby="appearance-font-label"
-        >
-          <el-radio-button value="default">LXWG</el-radio-button>
-          <el-radio-button value="bubble-candy">{{
-            t('梦幻泡泡糖果')
-          }}</el-radio-button>
-        </el-radio-group>
         <div class="font-size-setting">
           <label id="appearance-font-size-label">{{ t('字体大小') }}</label>
           <el-slider
@@ -87,14 +76,7 @@ const fields = [
             >{{ t('恢复默认') }}</el-button
           >
         </div>
-        <p
-          :style="{
-            fontFamily:
-              model.font === 'bubble-candy'
-                ? 'Bubble Candy, var(--sakura-default-font)'
-                : 'Sakura LXGW WenKai Mono, var(--sakura-default-font)',
-          }"
-        >
+        <p :style="{ fontSize: (14 * model.fontSize) / 100 + 'px' }">
           {{ t('春天的故事，慢慢写。') }} Sakura 2026
         </p>
       </section>
@@ -147,7 +129,7 @@ const fields = [
       <p class="muted">
         {{
           t(
-            'Ury 独立保存以下设置，始终使用衬线字体并跟随设备的浅色或深色，不使用 Sakura 的背景、图案或首页横幅。',
+            'Ury 独立保存以下设置，跟随设备的浅色或深色，不使用 Sakura 的背景、图案或首页横幅。',
           )
         }}
       </p>

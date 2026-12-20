@@ -1,10 +1,10 @@
 export const adminSettingsMessages: Record<string, string> = {
-  '以阅读为中心的侧栏布局、衬线文字与留白。':
-    'Reading-first sidebar layout, editorial type and generous space.',
+  '以阅读为中心的侧栏布局与留白。':
+    'A reading-focused sidebar layout with generous spacing.',
   '以下设置属于 Sakura，切换主题不会清除。':
     'These settings belong to Sakura and remain saved when switching themes.',
-  'Ury 独立保存以下设置，始终使用衬线字体并跟随设备的浅色或深色，不使用 Sakura 的背景、图案或首页横幅。':
-    'Ury saves its own settings, always uses serif type and follows the device’s light or dark mode; it does not use Sakura backgrounds, patterns or homepage banners.',
+  'Ury 独立保存以下设置，跟随设备的浅色或深色，不使用 Sakura 的背景、图案或首页横幅。':
+    'Ury saves its own settings and follows the device’s light or dark mode. Sakura backgrounds, patterns and homepage banners do not apply.',
   阅读宽度: 'Reading width',
   舒适: 'Comfortable',
   宽幅: 'Wide',
@@ -19,8 +19,6 @@ export const adminSettingsMessages: Record<string, string> = {
     'Save to apply to the public blog. Admin remains independent; each theme opts into other appearance settings.',
   字体大小: 'Font size',
   恢复默认: 'Reset to default',
-  全站字体: 'Site font',
-  梦幻泡泡糖果: 'Bubble Candy',
   '春天的故事，慢慢写。': 'Write the stories of spring, one moment at a time.',
   外观: 'Appearance',
   默认头像: 'Default avatar',
@@ -52,8 +50,6 @@ export const adminSettingsMessages: Record<string, string> = {
   未命名文章: 'Untitled post',
 
   两次输入的密码不一致: 'The passwords do not match',
-  '让灵感，': 'Let inspiration',
-  '慢慢生长。': 'grow at its own pace.',
   创作工作台: 'Creative workspace',
   设置登录密码: 'Set your sign-in password',
   欢迎回来: 'Welcome back',

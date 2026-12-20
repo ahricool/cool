@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Message, Right } from '@element-plus/icons-vue';
 import SakuraFlower from '~/features/admin/visuals/SakuraFlower.vue';
 import { useCoolI18n } from '~/composables/useCoolI18n';
 import { computed, onMounted, ref } from 'vue';
@@ -78,14 +79,22 @@ async function login() {
 </script>
 <template>
   <main class="login-page">
-    <section class="login-story">
-      <SakuraFlower class="brand-mark" />
-      <h1>{{ t('让灵感，') }}<br />{{ t('慢慢生长。') }}</h1>
-      <span class="login-footnote">梦桜 · {{ t('创作工作台') }}</span>
-    </section>
-    <section class="login-form">
-      <h2>{{ t(firstSetup ? '设置登录密码' : '欢迎回来') }}</h2>
-      <p class="muted">
+    <div class="login-scene" aria-hidden="true" inert>
+      <iframe
+        src="https://ahri.cool/"
+        title="梦桜庭院"
+        loading="lazy"
+        tabindex="-1"
+        referrerpolicy="no-referrer"
+        sandbox="allow-scripts allow-same-origin"
+      />
+    </div>
+    <section class="login-form" aria-labelledby="login-title">
+      <div class="login-brand"><SakuraFlower />梦桜</div>
+      <h1 id="login-title">
+        {{ t(firstSetup ? '设置登录密码' : '欢迎回来') }}
+      </h1>
+      <p class="login-description">
         {{ t(firstSetup ? '请先设置登录密码。' : '登录后，继续你的创作。') }}
       </p>
       <el-alert
@@ -112,6 +121,7 @@ async function login() {
             :model-value="ADMIN_EMAIL"
             type="email"
             autocomplete="username"
+            :suffix-icon="Message"
             readonly
           />
         </el-form-item>
@@ -125,9 +135,6 @@ async function login() {
             :minlength="firstSetup ? 6 : undefined"
             required
           />
-          <small v-if="firstSetup" class="muted">{{
-            t('至少 6 个字符')
-          }}</small>
         </el-form-item>
         <el-form-item v-if="firstSetup" :label="t('确认密码')">
           <el-input
@@ -146,8 +153,12 @@ async function login() {
           :loading="busy"
           :disabled="checking"
           class="login-submit"
-          >{{ t(firstSetup ? '设置密码并进入' : '登录工作空间') }}</el-button
         >
+          {{ t(firstSetup ? '设置密码并进入' : '登录工作空间') }}
+          <el-icon v-if="!busy" class="el-icon--right" aria-hidden="true"
+            ><Right
+          /></el-icon>
+        </el-button>
       </el-form>
     </section>
   </main>

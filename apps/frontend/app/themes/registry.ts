@@ -29,7 +29,7 @@ export const siteThemes = [
     appearance: uryAppearance,
     directory: 'ury',
     label: 'ury',
-    description: '以阅读为中心的侧栏布局、衬线文字与留白。',
+    description: '以阅读为中心的侧栏布局与留白。',
     entry: () => import('./ury/Entry.vue'),
     pages: {
       home: () => import('./ury/pages/Home.vue'),

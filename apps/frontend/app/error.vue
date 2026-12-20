@@ -47,7 +47,6 @@ const component = computed(() =>
   gap: 16px;
   padding: 24px;
   box-sizing: border-box;
-  font-family: system-ui, sans-serif;
 }
 .admin-resource-error button {
   min-height: 44px;

@@ -42,7 +42,6 @@ test('retired theme IDs roundtrip and old clients preserve independent appearanc
   const initial = structuredClone(defaultSettings);
   initial.site.appearance = {
     themeId: 'minimal',
-    font: 'bubble-candy',
     fontSize: 150,
     avatar: 'star',
     cover: 'heart',
@@ -89,16 +88,15 @@ test('legacy settings gain the default ID on read without rewriting data', async
   );
 });
 
-test('transformed legacy DTO preserves omitted theme, font and fontSize after save', async () => {
+test('transformed legacy DTO preserves omitted theme and fontSize after save', async () => {
   const initial = structuredClone(defaultSettings);
   initial.site.appearance.themeId = 'minimal';
-  initial.site.appearance.font = 'bubble-candy';
   initial.site.appearance.fontSize = 150;
   const db = memoryDatabase(initial);
   const controller = new SettingsController(db);
   for (const omitted of [
     ['themeId'],
-    ['themeId', 'font', 'fontSize'],
+    ['themeId', 'fontSize'],
     ['appearance'],
   ]) {
     const body = structuredClone(initial);
@@ -187,7 +185,7 @@ test('Ury rejects arrays, malformed objects and invalid fields before saving', a
     null,
     [],
     [{ fontSize: 100 }],
-    // Ury's light/dark follows the device and it is always serif.
+    // Ury follows the device's light/dark mode.
     { palette: 'sepia' },
     { palette: 'dark' },
     { font: 'sans' },
@@ -259,8 +257,32 @@ test('settings object boundaries reject nonobjects before any database writes', 
   assert.deepEqual(await db.siteSetting.findMany(), before);
 });
 
-test('retired Ury palette and font in stored JSON are never echoed back or resaved', async () => {
+test('older Admin tabs can still save settings without persisting their font choice', async () => {
+  const db = memoryDatabase(defaultSettings);
+  const controller = new SettingsController(db);
+  for (const [font, fontSize] of [
+    ['default', 105],
+    ['bubble-candy', 120],
+  ]) {
+    const body = structuredClone(defaultSettings);
+    Object.assign(body.site.appearance, { font, fontSize });
+    const result = await controller.save(await transformSettings(body));
+    assert.equal(result.site.appearance.fontSize, fontSize);
+    assert.equal('font' in result.site.appearance, false);
+    const site = (await db.siteSetting.findMany()).find(
+      (row) => row.key === 'site',
+    );
+    assert.equal(site.value.appearance.fontSize, fontSize);
+    assert.equal('font' in site.value.appearance, false);
+  }
+  const unknown = structuredClone(defaultSettings);
+  unknown.site.appearance.unrecognized = true;
+  await assert.rejects(transformSettings(unknown), { status: 400 });
+});
+
+test('retired palette and font choices in stored JSON are never echoed back or resaved', async () => {
   const initial = structuredClone(defaultSettings);
+  initial.site.appearance.font = 'bubble-candy';
   initial.site.appearance.ury = {
     palette: 'sepia',
     font: 'sans',
@@ -270,6 +292,7 @@ test('retired Ury palette and font in stored JSON are never echoed back or resav
   const db = memoryDatabase(initial);
   const controller = new SettingsController(db);
   const read = await readSettings(db);
+  assert.equal('font' in read.site.appearance, false);
   assert.deepEqual(read.site.appearance.ury, {
     fontSize: 110,
     showCovers: false,
@@ -279,6 +302,7 @@ test('retired Ury palette and font in stored JSON are never echoed back or resav
   const [site] = (await db.siteSetting.findMany()).filter(
     (row) => row.key === 'site',
   );
+  assert.equal('font' in site.value.appearance, false);
   assert.deepEqual(site.value.appearance.ury, {
     fontSize: 110,
     showCovers: false,

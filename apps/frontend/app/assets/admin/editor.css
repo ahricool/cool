@@ -43,7 +43,6 @@
   color: var(--sakura-text);
   background: var(--sakura-surface);
   line-height: 1.9;
-  font-family: ui-monospace, 'PingFang SC', monospace;
   font-size: calc(13px * var(--sakura-font-scale));
   outline: none;
 }

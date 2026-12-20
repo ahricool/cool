@@ -18,7 +18,7 @@
   color: var(--sakura-text-regular);
   background: var(--sakura-surface);
   box-shadow: var(--sakura-toast-shadow);
-  font: calc(14px * var(--sakura-font-scale)) / 1.6 var(--sakura-font);
+  font: calc(14px * var(--sakura-font-scale)) / 1.6 var(--site-font);
 }
 .sakura-toast .el-message__content {
   margin: 0;

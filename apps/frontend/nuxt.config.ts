@@ -6,7 +6,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   modules: ['@pinia/nuxt'],
   typescript: { strict: true },
-  css: [],
+  css: ['~/assets/fonts/site.css'],
   app: {
     head: {
       htmlAttrs: { lang: 'en' },

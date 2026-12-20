@@ -24,7 +24,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Exclude, Type } from 'class-transformer';
 import { Database } from './database';
 import { AuthGuard } from './auth';
 import { IsAssetPath } from './validators';
@@ -55,6 +55,9 @@ class UryAppearanceDto {
   showCovers?: boolean;
 }
 class AppearanceDto {
+  // A tab opened before the upgrade can still submit its old font choice.
+  @Exclude({ toClassOnly: true })
+  declare font?: never;
   @ApiPropertyOptional({ type: UryAppearanceDto })
   @ValidateIf((_o, value) => value !== undefined)
   @IsDefined()
@@ -74,10 +77,6 @@ class AppearanceDto {
   @Min(80)
   @Max(150)
   fontSize?: number;
-  @ApiPropertyOptional({ enum: ['default', 'bubble-candy'] })
-  @ValidateIf((_o, value) => value !== undefined)
-  @IsIn(['default', 'bubble-candy'])
-  font?: 'default' | 'bubble-candy';
   @ApiProperty({ enum: ['heart', 'star', 'dot'] })
   @IsIn(['heart', 'star', 'dot'])
   avatar!: 'heart' | 'star' | 'dot';
@@ -143,7 +142,6 @@ export const defaultSettings = {
   site: {
     appearance: {
       themeId: 'default',
-      font: 'default' as const,
       fontSize: 100,
       avatar: 'heart' as const,
       cover: 'dot' as const,
@@ -195,7 +193,11 @@ export async function readSettings(db: Database) {
   const savedSite = (saved.site ?? defaultSettings.site) as unknown as SiteDto;
   const site = {
     commentsEnabled: savedSite.commentsEnabled,
-    appearance: savedSite.appearance,
+    appearance: Object.fromEntries(
+      Object.entries(savedSite.appearance ?? {}).filter(
+        ([key]) => key !== 'font',
+      ),
+    ) as AppearanceDto,
     translations: savedSite.translations,
   };
   const fontSize = site.appearance?.fontSize;
