@@ -202,6 +202,10 @@ test('first-password screen confirms input and remains in the same Nuxt app acro
   await expect(page.locator('html')).toHaveAttribute('data-surface', 'blog');
   await expect(page.locator('#content')).toBeVisible();
   await page.getByRole('button', { name: '切换深色' }).click();
+  // Admin keeps its own palette, independent of the public theme.
+  await page
+    .context()
+    .addCookies([{ name: 'cool_admin_theme', value: 'dark', url: admin }]);
   await page.goBack();
   await expect(page.locator('html')).toHaveAttribute('data-surface', 'admin');
   await expect(page.locator('html')).toHaveClass(/dark/);

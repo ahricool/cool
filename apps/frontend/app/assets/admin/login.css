@@ -1,46 +1,104 @@
 .login-page {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-.login-story {
   position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 40px clamp(32px, 8vw, 176px);
+  background: linear-gradient(145deg, #dceced, #fff1f6 55%, #eae4ff);
 }
-.login-story h1 {
-  line-height: 1.5;
-  letter-spacing: -2px;
-  font-weight: 400;
-  color: var(--sakura-text-regular);
+.dark .login-page {
+  background: linear-gradient(145deg, #162540, #282038 55%, #0a1025);
 }
-.login-story > p:not(.eyebrow) {
-  line-height: 2.2;
-  color: var(--sakura-muted);
-  font-size: calc(14px * var(--sakura-font-scale));
+.login-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
 }
-.login-footnote {
+/* Shift the garden left of the form and crop its navigation controls. */
+.login-scene iframe {
   position: absolute;
-  bottom: 45px;
-  font-size: calc(10px * var(--sakura-font-scale));
-  color: var(--sakura-muted);
+  left: -35%;
+  width: calc(135% + 108px);
+  height: 100%;
+  border: 0;
 }
 .login-form {
-  max-width: calc(100% - 48px);
-  margin: auto;
+  width: min(100%, 416px);
+  padding: 40px;
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, var(--sakura-surface) 80%, transparent);
+  background: color-mix(in srgb, var(--sakura-surface) 95%, transparent);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 24px 50px -12px #02061730;
 }
-.login-form h2 {
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 32px;
+  font-size: calc(20px * var(--sakura-font-scale));
+  font-weight: 700;
+}
+.login-brand .sakura-flower {
+  width: 36px;
+  height: 36px;
+}
+.login-form h1 {
+  margin: 0;
   font-size: calc(30px * var(--sakura-font-scale));
-  margin: 18px 0;
+  line-height: 1.25;
+  color: var(--sakura-heading);
 }
-.login-form .el-form {
-  margin: 35px 0 25px;
+.login-description {
+  margin: 8px 0 24px;
+  color: var(--sakura-muted);
+  line-height: 1.5;
+}
+.login-form .el-alert,
+.login-form .el-form-item {
+  margin-bottom: 20px;
+}
+.login-form .el-input {
+  --el-input-height: 44px;
+  font-size: calc(16px * var(--sakura-font-scale));
+}
+.login-form .el-input__wrapper {
+  padding: 0 12px;
 }
 .login-submit {
   width: 100%;
-  margin-top: 15px;
+  min-height: 44px;
+  margin-top: 4px;
+  font-weight: 600;
 }
-.login-form .el-input__wrapper {
-  padding: 6px 12px;
+@media (max-width: 767px) {
+  .login-page {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 48px 16px max(6dvh, 24px);
+  }
+  .login-scene iframe {
+    top: -13%;
+    left: -100px;
+    width: calc(100% + 200px);
+    height: 80%;
+    mask-image: linear-gradient(black 79%, transparent);
+  }
+  .login-form {
+    padding: 24px;
+  }
+  .login-brand {
+    margin-bottom: 24px;
+  }
+  .login-form h1 {
+    font-size: calc(24px * var(--sakura-font-scale));
+  }
 }
+
 @media (max-width: 760px) {
   .view-header {
     align-items: flex-start;
@@ -68,9 +126,6 @@
   .media-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .login-page {
-    grid-template-columns: 1fr;
-  }
   .profile-grid {
     grid-template-columns: 1fr;
   }
@@ -93,68 +148,6 @@
   .editor-toolbar .el-button {
     padding: 8px;
   }
-}
-.login-page {
-  background: var(--sakura-page);
-}
-.login-story {
-  padding: 10vh 12%;
-  background:
-    linear-gradient(180deg, #4b28433a, #382239d9),
-    url('/sakura/images/default/hd.webp') 57% center / cover;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding-bottom: 15vh;
-  min-height: 100vh;
-}
-.login-story .brand-mark {
-  position: absolute;
-  top: 8vh;
-}
-.login-story h1,
-.login-footnote {
-  color: #fff4fa;
-  text-shadow: 0 2px 12px #30152c66;
-}
-.login-story h1 {
-  margin: 12px 0 20px;
-  font-size: calc(clamp(38px, 4vw, 58px) * var(--sakura-font-scale));
-}
-.login-form {
-  width: 380px;
-}
-.login-form h2 {
-  color: var(--sakura-heading);
-}
-.login-form .el-input__wrapper {
-  background: var(--sakura-surface);
-}
-.login-footnote {
-  letter-spacing: 2px;
-}
-@media (max-width: 760px) {
-  .login-story {
-    display: none;
-  }
-  .login-page {
-    background:
-      linear-gradient(
-        color-mix(in srgb, var(--sakura-page) 85%, transparent),
-        var(--sakura-page)
-      ),
-      url('/sakura/images/default/hd.webp') center / cover;
-  }
-  .login-form {
-    background: var(--sakura-surface);
-    border: 0;
-    border-radius: 20px;
-    padding: 32px 24px;
-    width: 400px;
-    max-width: calc(100% - 32px);
-    box-shadow: var(--sakura-shadow);
-  }
-
   .editor-status {
     font-size: calc(11px * var(--sakura-font-scale));
     flex-wrap: wrap;

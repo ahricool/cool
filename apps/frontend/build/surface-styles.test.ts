@@ -87,7 +87,7 @@ test('normalizes Windows paths and keeps shared tokens, fonts and other styles g
   assert.match(result.css, /data-surface='admin'/);
   for (const from of [
     '/app/assets/tokens.css',
-    '/app/node_modules/@fontsource/ubuntu/index.css',
+    '/app/assets/fonts/site.css',
     '/app/components/Widget.vue',
   ]) {
     const source = ':root { --shared: red } .shared { color: var(--shared) }';

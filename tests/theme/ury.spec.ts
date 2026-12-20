@@ -48,7 +48,6 @@ for (const from of ['default', 'ury'] as const) {
     }) => {
       const state = await themeFixture(page, {
         themeId: from,
-        font: 'bubble-candy',
         fontSize: 150,
         background: 'heart',
         ury: { ...defaultUryAppearance, readingWidth: 'wide' },
@@ -66,10 +65,10 @@ for (const from of ['default', 'ury'] as const) {
         await expect(page.locator('html')).not.toHaveAttribute(
           'data-ury-width',
         );
-        await expect(page.locator('body')).toHaveCSS('font-size', '24px');
+        await expect(page.locator('body')).toHaveCSS('font-size', '21px');
         await page
           .getByRole('button', { name: '我的账户', exact: true })
-          .click();
+          .press('ArrowDown');
         await expect(page.locator('#admin-account-menu')).toHaveCSS(
           'background-color',
           'rgb(255, 255, 255)',
@@ -129,7 +128,6 @@ test('Ury settings save/reload independently, while an unsaved choice never appl
   page,
 }) => {
   const state = await themeFixture(page, {
-    font: 'bubble-candy',
     fontSize: 150,
     background: 'star',
     ury: { ...defaultUryAppearance },
@@ -139,7 +137,7 @@ test('Ury settings save/reload independently, while an unsaved choice never appl
   await page.getByRole('tab', { name: '外观', exact: true }).click();
   await page.getByRole('tab', { name: 'ury', exact: true }).click();
   const panel = page.getByRole('tabpanel', { name: 'ury', exact: true });
-  // Ury has no palette or font choice: it is serif and follows the device.
+  // Ury has no palette or font choice: it follows the device.
   await expect(panel.getByRole('radio', { name: '暖纸色' })).toHaveCount(0);
   await expect(panel.getByRole('radio', { name: '无衬线' })).toHaveCount(0);
   for (const name of ['宽幅']) {
@@ -149,8 +147,11 @@ test('Ury settings save/reload independently, while an unsaved choice never appl
   }
   await panel.getByRole('slider').focus();
   await page.keyboard.press('End');
-  await panel.getByRole('checkbox', { name: '显示作者头像' }).uncheck();
-  await panel.getByRole('checkbox', { name: '显示文章封面' }).uncheck();
+  for (const name of ['显示作者头像', '显示文章封面']) {
+    const checkbox = panel.getByRole('checkbox', { name });
+    await checkbox.press('Space');
+    await expect(checkbox).not.toBeChecked();
+  }
   await expect(
     page
       .getByTestId('appearance-theme')
@@ -178,16 +179,19 @@ test('Ury settings save/reload independently, while an unsaved choice never appl
   await spa(page, '/posts/fixture-post');
   await page.reload();
   await expect(page.locator('.ury-document')).toBeVisible();
-  await expect(page.locator('html')).toHaveAttribute('data-font', 'serif');
+  await expect(page.locator('body')).toHaveCSS(
+    'font-family',
+    /^"?LXGW WenKai Mono/,
+  );
   await expect(page.locator('body')).toHaveCSS('font-size', '27px');
   await expect(page.locator('html')).toHaveAttribute('data-ury-width', 'wide');
   await expect(page.locator('.ury-author img, .ury-cover')).toHaveCount(0);
   await expect(page.locator('.ury-prose img')).toBeVisible();
   await selectTheme(page, 'default');
   await spa(page, '/home');
-  await expect(page.locator('html')).toHaveAttribute(
-    'data-font',
-    'bubble-candy',
+  await expect(page.locator('body')).toHaveCSS(
+    'font-family',
+    /^"?LXGW WenKai Mono/,
   );
   await expect(page.locator('body')).toHaveCSS('font-size', '24px');
 });
@@ -253,9 +257,9 @@ for (const width of [1440, 390])
             await expect(page.locator('.ury-document')).toContainText(
               'Synthetic heading',
             );
-            await expect(page.locator('html')).toHaveAttribute(
-              'data-font',
-              'serif',
+            await expect(page.locator('body')).toHaveCSS(
+              'font-family',
+              /^"?LXGW WenKai Mono/,
             );
             await expect(page.locator('html')).toHaveAttribute(
               'data-ury-width',
@@ -364,9 +368,7 @@ test('Ury shows no sidebar avatar; the post author shows an upload or nothing', 
   state.settings.site.appearance.ury!.showAvatar = false;
   await page.reload();
   await expect(page.locator('.ury-author img')).toHaveCount(0);
-  expect(
-    urls.some((url) => /\/sakura\/|bubble-candy|mark[^/]*\.svg/.test(url)),
-  ).toBe(false);
+  expect(urls.some((url) => /\/sakura\/|mark[^/]*\.svg/.test(url))).toBe(false);
 });
 
 test('Ury near-bottom loading stops at exhaustion and failure; explicit retry recovers', async ({

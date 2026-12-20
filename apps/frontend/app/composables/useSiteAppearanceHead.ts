@@ -51,11 +51,6 @@ export function useSiteAppearanceHead() {
         : isAdmin.value
           ? 'admin'
           : 'blog',
-      'data-font': isAdmin.value
-        ? store?.loaded
-          ? appearance.value.font
-          : undefined
-        : publicAppearance.value.font,
       ...(!isAdmin.value ? publicAppearance.value.attributes : {}),
       'data-site-theme': isAdmin.value ? undefined : theme.value.id,
       style: `--site-font-scale: ${(isAdmin.value ? appearance.value.fontSize : publicAppearance.value.fontSize) / 100}`,

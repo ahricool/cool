@@ -99,7 +99,6 @@ test('a theme may support just one palette without changing the saved reader pre
 test('themes resolve only their owned settings without mutating saved profiles', () => {
   const saved = structuredClone(defaultAppearance);
   saved.themeId = 'minimal';
-  saved.font = 'bubble-candy';
   saved.fontSize = 150;
   saved.ury = {
     fontSize: 80,
@@ -109,18 +108,16 @@ test('themes resolve only their owned settings without mutating saved profiles',
   };
   const before = structuredClone(saved);
   assert.deepEqual(resolveSiteTheme('sakura').appearance.resolve(saved, null), {
-    font: 'bubble-candy',
     fontSize: 150,
     palette: 'light',
   });
   assert.deepEqual(
     resolveSiteTheme('minimal').appearance.resolve(saved, 'dark'),
-    { font: 'bubble-candy', fontSize: 150, palette: 'dark' },
+    { fontSize: 150, palette: 'dark' },
   );
-  // Ury is always serif and leaves light/dark to the device; no reader choice.
+  // Ury leaves light/dark to the device; no reader choice.
   const ury = resolveSiteTheme('ury').appearance;
   const resolved = {
-    font: 'serif',
     fontSize: 80,
     palette: 'system',
     attributes: { 'data-ury-width': 'wide' },

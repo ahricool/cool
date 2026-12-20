@@ -1,10 +1,6 @@
 /* Fixed Admin palette; public themes do not change these values. */
 :root {
   --sakura-font-scale: var(--site-font-scale, 1);
-  --sakura-default-font:
-    Ubuntu, 'Noto Sans SC', 'Noto Sans CJK SC', 'PingFang SC',
-    'Microsoft YaHei', sans-serif;
-  --sakura-font: 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --navigation-blur-radius: 18px;
   --navigation-header-height: 64px;
   --admin-header-height: 72px;
@@ -95,12 +91,4 @@
   --sakura-button-hover-shadow: 0 4px 14px #d34e7e33;
   --sakura-tag-shadow: 0 1px 6px #d34e7e26;
   --sakura-toast-shadow: 0 5px 22px #0007;
-}
-
-:root[data-font='bubble-candy'] {
-  --sakura-font: 'Bubble Candy', var(--sakura-default-font);
-}
-
-:root[data-font='default'] {
-  --sakura-font: var(--sakura-default-font);
 }

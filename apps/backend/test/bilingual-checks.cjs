@@ -469,7 +469,6 @@ module.exports = async function verifyBilingual(t, http, token) {
           site: {
             commentsEnabled: true,
             appearance: {
-              font: 'bubble-candy',
               fontSize: 150,
               avatar: 'star',
               cover: 'heart',

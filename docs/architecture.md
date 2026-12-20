@@ -86,7 +86,7 @@ JSON 请求体限制1MB，ValidationPipe 拒绝未知字段。媒体上传最大
 
 ## 管理端
 
-统一 Nuxt 应用中的 `/admin` 路由和 admin 布局，业务组件位于 `apps/frontend/app/features/admin`，使用 Element Plus，自行实现且不依赖 Halo 管理端或后端。所有浏览器可见页面采用 Sakura / 二次元 / 少女风格：樱粉、梅紫、淡紫色系，Ubuntu 字体、本地二次元插画、圆角与线性图标；与博客共用设计变量和本地字体，构建时隔离两种界面的样式。内容、表格与编辑区域保持清晰易读，登录、弹窗、空状态和错误状态延续相同设计。
+统一 Nuxt 应用中的 `/admin` 路由和 admin 布局，业务组件位于 `apps/frontend/app/features/admin`，使用 Element Plus，自行实现且不依赖 Halo 管理端或后端。所有浏览器可见页面采用 Sakura / 二次元 / 少女风格：樱粉、梅紫、淡紫色系，霞鹜文楷等宽、本地二次元插画、圆角与线性图标；与博客共用设计变量和本地字体，构建时隔离两种界面的样式。内容、表格与编辑区域保持清晰易读，登录页通过 iframe 嵌入 `https://ahri.cool/` 庭院，桌面端表单位于右侧，窄屏表单位于下方。
 
 内容工作台提供真实数据统计、Markdown 编辑预览、图片插入、发布与配置维护。未保存草稿按记录和内容语言存储在 sessionStorage，同一标签页登录后可恢复；保存只确认实际提交的快照，网络请求期间继续写的内容仍保持未保存状态。新建后的路由切换自动接续这些新修改；只有全部修改已保存时才清除草稿。离开编辑器提示未保存修改，登录过期时保留草稿并进入登录页。
 
@@ -118,7 +118,7 @@ Sakura 公共导航与 Admin 导航各自拥有 navigation.css，独立非交互
 
 文章正文背景透明，普通文字使用轻微 text-shadow；代码、引用和表格不继承文字阴影，独立页面和 Admin 保留原背景。
 
-字体选项保存到 `site.appearance.font`，旧配置默认为 `default`。Sakura 默认使用霞鹜文楷等宽。梦幻泡泡糖果使用由原有 WOFF2 生成的按需分片，覆盖其中全部 10,051 个 Unicode 字符。站点配置就绪后启用选定字体，浏览器通过 `unicode-range` 加载对应的 WOFF2，并在字体加载期间使用回退字体。资源与生成步骤见 [Sakura 网页字体](../apps/frontend/THEMES.md#sakura-网页字体)。
+全站共用本地霞鹜文楷等宽，包括庭院、公共主题、管理后台和错误页。浏览器通过 `unicode-range` 按需加载 WOFF2 分片。旧数据中的 `site.appearance.font` 字段在读取时忽略，下次保存设置时移除。旧版后台提交的同名字段也会被忽略，其他配置仍可保存。资源与生成步骤见 [全站网页字体](../apps/frontend/THEMES.md#全站网页字体)。
 
 顶部搜索与 Admin 共用 ReadingIcon 轻量 SVG：20px / 24 viewBox、2.4px currentColor 圆角描边，无额外图标依赖。未使用的归档/分类图标移除。图标 aria-hidden 且不可聚焦，菜单文字承担名称，既有 active/hover/键盘焦点反馈保留。
 
@@ -137,7 +137,7 @@ site.appearance.fontSize 保存 80–150 的整数字体大小比例，默认 10
 ## 独立欢迎庭院
 
 - `/` 是无主题布局的 3D 神社欢迎页；`/home` 保留传统时间线首页。Sakura / Ury 的 Logo、首页和错误恢复链接返回 `/home`，后台「返回博客」同样指向 `/home`。文章、标签、搜索、独立页面与管理路由不变。
-- 欢迎页使用独立 `data-surface="welcome"`，不继承博客/管理样式。Three.js 和 OrbitControls 在 mounted 时动态导入，直接进入文章或后台无需加载场景。场景加载中或 WebGL 不可用时页面只显示粉色背景。
+- 欢迎页使用独立 `data-surface="welcome"`，不继承博客/管理样式。Three.js 和 OrbitControls 在 mounted 时动态导入，文章页和已登录的后台页面无需加载场景，登录页通过 iframe 显示庭院。场景加载中或 WebGL 不可用时页面只显示粉色背景。
 - 收起时仅显示 Three.js 绘制的红绳和晴天娃娃。点击娃娃拉下支持中英文的绘马菜单，调整时间、选择天气或前往 `/home`。原生滑条支持鼠标、触摸、方向键、Home/End，`aria-valuetext` 提供具体时间。加载和失败不显示任何元素。
 - 场景代码按职责拆分，设计取舍见 [welcome-scene.md](welcome-scene.md)：`layout.ts` 是布局与地面高度的唯一来源；`toon.ts` 提供三渲二材质、柔和两色光照纹理、反向外壳描边和按运动类型合批的构建器；`structures.ts` 构建本殿、社务所、仓库、鸟居、石灯笼、手水舍与祈愿设施；`garden.ts` 组织底座、高台、前院、植被与地面细节；`life.ts` 提供草叶、悬挂物、落樱与灵光；`sky.ts` 提供渐变天空、高空云与星空；`landscape.ts` 提供底座下的草坪、灌木与远山；`sparkle.ts` 驱动花火在前院走动，`sparkle-model.ts` 加载本地官方 3D 模型并以骨骼摆姿；`scripts/sparkle-model/` 把官方 PMX 转换为压缩 GLB。
 - 静态几何按颜色写入顶点色，按「静止 / 随风摇曳 / 悬挂摆动」合并为少量网格，描边外壳同样合批；只有发光灯笼单独使用材质以便闪烁。植被和场景挂饰在顶点着色器里随风摆动。菜单独立绘制，晴天娃娃的布料按帧更新顶点和法线。网格统计见 [欢迎场景](welcome-scene.md#性能)。

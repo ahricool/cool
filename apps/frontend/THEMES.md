@@ -38,12 +38,13 @@ app/
     utils/                   # Admin 固定图案工具
     Error.vue
   assets/admin/              # 独立固定样式与原有配色
+  assets/fonts/              # 全站字体样式与 WOFF2 分片
 public/
   sakura/                    # Sakura 现有资源 URL 保持兼容
-  fonts/                     # 既有可选用户字体
+  fonts/                     # 霞鹜文楷等宽许可证
 ```
 
-Sakura 原页面主要是移动并补上显式本地组件 import，没有重新设计。Admin 原本共用的少量品牌/图案视觉原语保留一份固定实现，避免它加载任何公共主题的 Vue 或 CSS；Admin 业务组件和页面只有原来一份。两者不通过全局组件名耦合。Ury 不导入 Sakura 或 Admin 的组件、样式、token、字体或图片。
+Admin 在自己的目录中维护品牌和图案组件，避免加载公共主题的 Vue 或 CSS。Ury 不导入 Sakura 或 Admin 的组件、样式、token 或图片。三者共用全站字体。
 
 ## 注册与页面分发
 
@@ -74,7 +75,7 @@ Sakura 原页面主要是移动并补上显式本地组件 import，没有重新
 - Admin、Element Plus 与 Teleport 到 body 的菜单、弹窗和 Toast 受 `data-surface='admin'` 约束。命令式 Toast/确认框放在 Admin 专用容器；离开后台或挂载 Nuxt 错误根时取消 pending 确认、立即 detach 容器并恢复 body 的滚动锁/宽度。导航代号防止被取消的异步安装重新激活反馈。
 - 引入的第三方高亮样式继承导入入口的边界；keyframes 与 animation 引用增加主题/表面命名空间。
 - Vue scoped CSS 仍可使用。SPA 已载入的样式可留在 document，但在其他主题/Admin 上不匹配；不靠覆盖、不靠移除 link 标签。双向 SPA 测试检查真实 DOM、计算样式与非活动主题变量。
-- 字体面使用不同的主题专属 family 名，资源放在主题 `assets/` 或 `public/themes/<id>/`。图片/字体仅在对应组件/CSS 使用时加载。Sakura 既有 `/sakura/` 路径保留，用户上传素材仍使用 API 媒体 URL。
+- 所有主题继承全站字体，正文、表单和代码均使用 `--site-font`。Sakura 既有 `/sakura/` 路径保留，用户上传素材仍使用 API 媒体 URL。
 
 ## 配置与兼容
 
@@ -82,37 +83,35 @@ Sakura 原页面主要是移动并补上显式本地组件 import，没有重新
 
 选择仅修改 Admin 表单草稿，保存成功并重新读取公共配置后生效；PUT 成功但读取失败时提示“配置已保存，但当前页面更新失败”，重试仅重新 GET，不重放 PUT。`store.load()` 返回最新有效请求是否已应用的 boolean；旧调用方可以继续忽略结果。其他浏览器标签页刷新/重新读取后生效，不增加实时广播。主题代码在构建时注册，切换已注册主题不用重新部署或重启；添加新的主题源码需要正常构建发布。
 
-| 配置                             | 行为                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| light/dark                       | Sakura 使用 `cool_theme`，Admin 使用 `cool_admin_theme`；Ury 不提供手动配色，通过 `prefers-color-scheme` 跟随设备的浅色/深色（`resolve` 返回 `palette: 'system'`，不写根 `.dark`，也不读写任何配色 cookie）；Admin 第一次从旧 cookie 继承原偏好，之后独立。`colorModes` 声明主题支持的模式；`usePublicColorMode` 提供实际 `dark` 与 `canToggle`，单配色不显示切换按钮，也不改写原偏好。      |
-| font/fontSize                    | 原数据保留。根提供 `data-font` 和可选 `--site-font-scale`；主题选择是否使用，无强制视觉 token。Sakura 默认使用霞鹜文楷等宽，支持原梦幻泡泡糖果选项。Sakura 与 Admin 支持 80–150% 字号；Ury 中英文始终使用衬线字体（代码使用同为衬线的 Courier），只读取嵌套 `appearance.ury` 的 80–150% 字号，不读取 Sakura 字段；旧数据里遗留的 `ury.palette`/`ury.font` 由后端读取时剔除，保存时校验拒绝。 |
-| avatar/cover/background 图案     | 数据保留，Sakura/Admin 沿用原效果；Ury 不显示侧栏头像和任何自有标识（favicon 使用站点图标），无图案背景；showAvatar 只控制文章末尾的作者头像（未上传时不显示），showCovers 控制封面。                                                                                                                                                                                                        |
-| 首页背景/账户头像/文章和媒体图片 | 原值保留。Sakura 原行为；Ury 展示内容、封面和账户上传图片，首页采用文字介绍，不继承 Sakura hero 背景或动画。                                                                                                                                                                                                                                                                                 |
-| 语言                             | 保留 `cool_locale`、zh/en UI、内容译文及后端回退，无语言 URL。                                                                                                                                                                                                                                                                                                                               |
+| 配置                             | 行为                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| light/dark                       | Sakura 使用 `cool_theme`，Admin 使用 `cool_admin_theme`；Ury 不提供手动配色，通过 `prefers-color-scheme` 跟随设备的浅色/深色（`resolve` 返回 `palette: 'system'`，不写根 `.dark`，也不读写任何配色 cookie）；Admin 第一次从旧 cookie 继承原偏好，之后独立。`colorModes` 声明主题支持的模式；`usePublicColorMode` 提供实际 `dark` 与 `canToggle`，单配色不显示切换按钮，也不改写原偏好。 |
+| fontSize                         | 全站统一使用霞鹜文楷等宽。Sakura 与 Admin 共用 80–150% 字号，Ury 独立读取 `appearance.ury.fontSize`。旧配置中的 `font`、`ury.palette` 和 `ury.font` 在读取时忽略。                                                                                                                                                                                                                      |
+| avatar/cover/background 图案     | 数据保留，Sakura/Admin 沿用原效果；Ury 不显示侧栏头像和任何自有标识（favicon 使用站点图标），无图案背景；showAvatar 只控制文章末尾的作者头像（未上传时不显示），showCovers 控制封面。                                                                                                                                                                                                   |
+| 首页背景/账户头像/文章和媒体图片 | 原值保留。Sakura 原行为；Ury 展示内容、封面和账户上传图片，首页采用文字介绍，不继承 Sakura hero 背景或动画。                                                                                                                                                                                                                                                                            |
+| 语言                             | 保留 `cool_locale`、zh/en UI、内容译文及后端回退，无语言 URL。                                                                                                                                                                                                                                                                                                                          |
 
-Sakura 保留导航、搜索、关于我、Footer、文章列表/详情、时间线瞬间、明暗、响应式、品牌/图案、字号、双语与媒体展示。Ury 极简文艺：阅读侧栏（手机折叠为站名加菜单）、全衬线、居中正文列、宽屏右侧目录，页脚显示祝福语、语言切换、站名和作者名；配色跟随设备，提供 80–150% 字号、comfortable/wide 阅读宽度及头像/封面开关。首页支持自动加载和手动重试，不继承 Sakura hero。
+Sakura 保留导航、搜索、关于我、Footer、文章列表/详情、时间线瞬间、明暗、响应式、品牌/图案、字号、双语与媒体展示。Ury 极简文艺：阅读侧栏（手机折叠为站名加菜单）、居中正文列、宽屏右侧目录，页脚显示祝福语、语言切换、站名和作者名；配色跟随设备，提供 80–150% 字号、comfortable/wide 阅读宽度及头像/封面开关。首页支持自动加载和手动重试，不继承 Sakura hero。
 
-### Sakura 网页字体
+### 全站网页字体
 
-Sakura 的默认选项使用霞鹜文楷等宽 Regular v1.530。浏览器按内容匹配 `unicode-range`，再下载对应的 WOFF2。拉丁字母和常用标点有独立分片，界面用字和高频汉字集中在常用分片。后台外观页仅在 Sakura 的默认字体预览中使用该字体。
-
-Sakura 和后台使用同一套梦幻泡泡糖果分片。完整的 WOFF2 源文件保存在 [`scripts/fonts/bubble-candy.woff2`](../../scripts/fonts/bubble-candy.woff2)，供重新生成分片使用。
+Nuxt 在 `app/assets/fonts/site.css` 中统一加载 LXGW WenKai Mono Regular v1.530，无需等待站点配置。浏览器按内容匹配 `unicode-range`，只下载对应的 WOFF2。拉丁字母和常用标点有独立分片，界面用字和高频汉字集中在常用分片。
 
 分片和 CSS 保存在 `app/assets/fonts/`，构建时使用带内容哈希的静态 URL。霞鹜文楷来自 [LXGW WenKai v1.530](https://github.com/lxgw/LxgwWenKai/releases/tag/v1.530)。
 
-需要重新生成分片时，在仓库根目录运行 `npm ci`，并将 FontTools 和 Brotli 安装进 Python 3.11 或更高版本的虚拟环境。脚本会校验源文件的 SHA-256、全部字符映射和标点变体映射。
+需要重新生成分片时，只需准备上游 TTF 和用于分组的 Unicode 范围表。将 FontTools 和 Brotli 安装进 Python 3.11 或更高版本的虚拟环境。脚本会校验源文件的 SHA-256、全部字符映射和标点变体映射。
 
 ```bash
 python3 -m venv /tmp/cool-wenkai-venv
 /tmp/cool-wenkai-venv/bin/pip install fonttools==4.68.0 brotli==1.2.1
-/tmp/cool-wenkai-venv/bin/python scripts/build-webfonts.py wenkai /path/to/LXGWWenKaiMono-Regular.ttf
-/tmp/cool-wenkai-venv/bin/python scripts/build-webfonts.py bubble-candy
+curl -fsSL https://cdn.jsdelivr.net/npm/@fontsource/noto-sans-sc@5.3.0/unicode.json -o /tmp/cool-wenkai-venv/unicode.json
+/tmp/cool-wenkai-venv/bin/python scripts/build-webfonts.py /path/to/LXGWWenKaiMono-Regular.ttf /tmp/cool-wenkai-venv/unicode.json
 ```
 
 ## 新增完整主题
 
 1. 创建 `app/themes/wordpress/`，自行编写 `Entry.vue`、布局、组件、所有页面、错误入口、样式和资源。无需继承其他主题。
-2. 入口和错误组件各自导入本主题样式；本地视觉组件显式 import，不用全局同名自动注册。样式放在该目录，字体 family 名使用自己的前缀；使用 `html`/`:root` 写根规则，所有 owned 选择器会自动限制作用域。
+2. 入口和错误组件各自导入本主题样式；本地视觉组件显式 import，不用全局同名自动注册。样式放在该目录，字体继承全站设置；使用 `html`/`:root` 写根规则，所有 owned 选择器会自动限制作用域。
 3. 在注册表增加一个满足 `SiteTheme` 的静态对象，例如 `id: 'wordpress'`、`directory: 'wordpress'`、`entry: () => import('./wordpress/Entry.vue')`、`error: () => import('./wordpress/pages/Error.vue')`；为 `home/post/page/search/about/tags` 分别声明字面量 loader。声明 label/description、colorModes、独立 icon 和可选 touchIcon，以及本主题 `appearance.ts` 中的 `ThemeAppearanceDefinition`（readerCookie 与纯 resolve 函数）。
 4. 通过共享 API/composables 取得数据；自行渲染 DOM，不需要修改 Sakura、Admin、后端或公共路由。需要 English 的选择说明时添加翻译文案。
 5. 用合成数据验证全部 URL、保存/刷新、两个方向的同 document 切换、404/错误、语言、字体/字号、手机/桌面及资源隔离。移除主题只移出注册表，历史 ID 自动回退。
@@ -142,7 +141,7 @@ npm run test:themes
 ## 移除 Minimal：兼容与验证边界
 
 - 注册表、Admin 主题选项、完整组件树、CSS、图标与专属选择文案仅保留 Sakura 和 Ury；没有改动这两套主题的视觉实现、独立配置或共享 API。
-- 保存过的 `themeId: minimal` 在公共入口、错误入口和 Admin 草稿中均通过同一个 resolver 回退到 Sakura。读取/刷新不会自动保存、迁移或重写数据库；只有用户显式保存 Admin 配置时才保存有效选择。原有 Sakura 字体/字号/图案、Ury 嵌套配置、首页和上传资源均保留。
+- 保存过的 `themeId: minimal` 在公共入口、错误入口和 Admin 草稿中均通过同一个 resolver 回退到 Sakura。读取/刷新不会自动保存、迁移或重写数据库；只有用户显式保存 Admin 配置时才保存有效选择。原有 Sakura 字号/图案、Ury 嵌套配置、首页和上传资源均保留。
 - 后端 DTO 继续验证安全 ID 格式，不收紧成当前前端主题枚举。旧客户端可以提交/回传 `minimal`，或省略 themeId/appearance/ury；API 保留这些已存数据，新前端仍安全回退。测试使用真实 ValidationPipe/controller 和内存数据库验证退休 ID 往返、读取零写入、省略字段及两个配置的保留；无 schema/API 路径变更，无数据库 migration。
 - 原测试架构保留：CSS 根规则/keyframes 隔离改测 Sakura/Ury；公共路由、语言、响应式、错误恢复、延迟请求、Admin Teleport/滚动锁、SPA 双向切换和未保存草稿继续覆盖两个现役主题。Ury 延迟请求测试切换到 Sakura；首载资源隔离和旧 Admin 视觉基线用例改测 Ury。历史 ID 回退用例额外检查只有两个主题选项、无隐式写入及显式保存时的配置保留。
 - 单元、构建、类型与 DTO 检查不能代替浏览器验收。本轮不再次启动此前被云环境拒绝的 Chromium（socket EPERM），不绕过限制、不连接用户电脑。Playwright 发现/静态检查不计为用例执行；浏览器、截图、真实 PostgreSQL/HTTP 集成与部署均未验证。旧截图基线不提交、不自动更新；PR 保持 draft，不能据此声称可合并。

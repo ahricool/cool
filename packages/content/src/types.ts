@@ -171,8 +171,6 @@ export interface Comment {
   };
 }
 export type PatternShape = 'heart' | 'star' | 'dot';
-export type SiteFont = 'default' | 'bubble-candy';
-/** Ury is always serif and follows the device's light/dark setting. */
 export interface UryAppearance {
   fontSize: number;
   readingWidth: 'comfortable' | 'wide';
@@ -203,7 +201,6 @@ export interface SiteAppearance {
   ury?: UryAppearance;
   /** Public site's complete frontend theme, independent of Admin and reader palettes. */
   themeId: string;
-  font: SiteFont;
   fontSize: number;
   avatar: PatternShape;
   cover: PatternShape;
@@ -219,7 +216,6 @@ export function normalizeFontSize(value: unknown): number {
 }
 export const defaultAppearance: SiteAppearance = {
   themeId: 'default',
-  font: 'default',
   fontSize: 100,
   avatar: 'heart',
   cover: 'dot',

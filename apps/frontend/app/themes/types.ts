@@ -8,7 +8,6 @@ export interface ThemeAppearanceDefinition {
     saved: SiteAppearance,
     preference: string | null,
   ) => {
-    font: string;
     fontSize: number;
     /** `system` leaves light/dark to the theme's `prefers-color-scheme` styles. */
     palette: 'light' | 'dark' | 'system';

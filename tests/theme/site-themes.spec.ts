@@ -140,7 +140,6 @@ test('an unsaved Admin choice does not affect public content; save persists with
   page,
 }) => {
   const state = await themeFixture(page, {
-    font: 'bubble-candy',
     fontSize: 150,
     avatar: 'star',
     cover: 'heart',
@@ -165,7 +164,10 @@ test('an unsaved Admin choice does not affect public content; save persists with
   await page.reload();
   await surface(page, 'ury');
   await expect(page.locator('body')).toHaveCSS('font-size', '18px');
-  await expect(page.locator('html')).toHaveAttribute('data-font', 'serif');
+  await expect(page.locator('body')).toHaveCSS(
+    'font-family',
+    /^"?LXGW WenKai Mono/,
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.ury-search-field')).toBeVisible();
   expect(
@@ -219,7 +221,6 @@ test('missing, unknown and retired IDs fall back without writes; Admin offers on
   page,
 }) => {
   const state = await themeFixture(page, {
-    font: 'bubble-candy',
     fontSize: 150,
     avatar: 'star',
     cover: 'heart',
@@ -453,69 +454,60 @@ test('a failed site API does not repeatedly retry while recovering from an error
 });
 
 for (const themeId of ['default', 'ury'] as const) {
-  test(`${themeId} narrow content retains media and all font/size/color choices`, async ({
+  test(`${themeId} narrow content retains media and all size/color choices`, async ({
     page,
   }, info) => {
     const state = await themeFixture(page, { themeId });
     await page.setViewportSize({ width: 390, height: 844 });
-    // Ury is always serif; it has a single font choice.
-    for (const font of themeId === 'default'
-      ? (['default', 'bubble-candy'] as const)
-      : (['serif'] as const)) {
-      for (const fontSize of [80, 150]) {
-        for (const mode of ['light', 'dark']) {
-          if (themeId === 'default') {
-            state.settings.site.appearance.font = font as
-              'default' | 'bubble-candy';
-            state.settings.site.appearance.fontSize = fontSize;
-          } else {
-            state.settings.site.appearance.ury = {
-              ...defaultUryAppearance,
-              ...state.settings.site.appearance.ury,
-              fontSize,
-            };
-          }
-          // Sakura reads its reader cookie; Ury follows the device.
-          if (themeId === 'default')
-            await page.context().addCookies([
-              {
-                name: 'cool_theme',
-                value: mode,
-                url: 'http://127.0.0.1:43871',
-              },
-            ]);
-          else
-            await page.emulateMedia({
-              colorScheme: mode as 'light' | 'dark',
-            });
-          await page.goto('/posts/fixture-post');
-          await surface(page, themeId);
-          await expect(
-            page.locator(
-              themeId === 'default' ? '.post-article' : `.${themeId}-document`,
-            ),
-          ).toContainText('Synthetic heading');
-          await expect(page.locator('body')).toHaveCSS(
-            'font-size',
-            `${((themeId === 'default' ? 16 : 18) * fontSize) / 100}px`,
-          );
-          const image = page
-            .locator('.ury-prose img, .post-article img')
-            .first();
-          await expect(image).toBeVisible();
-          await expect
-            .poll(() =>
-              image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
-            )
-            .toBeGreaterThan(0);
-          await image.scrollIntoViewIfNeeded();
-          await image.evaluate((node) => (node as HTMLImageElement).decode());
-          expect(
-            await page.evaluate(
-              () => document.documentElement.scrollWidth <= innerWidth,
-            ),
-          ).toBe(true);
+    for (const fontSize of [80, 150]) {
+      for (const mode of ['light', 'dark']) {
+        if (themeId === 'default') {
+          state.settings.site.appearance.fontSize = fontSize;
+        } else {
+          state.settings.site.appearance.ury = {
+            ...defaultUryAppearance,
+            ...state.settings.site.appearance.ury,
+            fontSize,
+          };
         }
+        // Sakura reads its reader cookie; Ury follows the device.
+        if (themeId === 'default')
+          await page.context().addCookies([
+            {
+              name: 'cool_theme',
+              value: mode,
+              url: 'http://127.0.0.1:43871',
+            },
+          ]);
+        else
+          await page.emulateMedia({
+            colorScheme: mode as 'light' | 'dark',
+          });
+        await page.goto('/posts/fixture-post');
+        await surface(page, themeId);
+        await expect(
+          page.locator(
+            themeId === 'default' ? '.post-article' : `.${themeId}-document`,
+          ),
+        ).toContainText('Synthetic heading');
+        await expect(page.locator('body')).toHaveCSS(
+          'font-size',
+          `${((themeId === 'default' ? 16 : 18) * fontSize) / 100}px`,
+        );
+        const image = page.locator('.ury-prose img, .post-article img').first();
+        await expect(image).toBeVisible();
+        await expect
+          .poll(() =>
+            image.evaluate((node) => (node as HTMLImageElement).naturalWidth),
+          )
+          .toBeGreaterThan(0);
+        await image.scrollIntoViewIfNeeded();
+        await image.evaluate((node) => (node as HTMLImageElement).decode());
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
       }
     }
     await page.evaluate(async () => {

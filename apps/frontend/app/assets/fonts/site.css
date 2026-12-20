@@ -1,0 +1,18 @@
+@import './wenkai/wenkai.css';
+
+:root {
+  --site-font: 'LXGW WenKai Mono', monospace;
+  font-family: var(--site-font);
+}
+
+/* These native controls and code elements otherwise use browser fonts. */
+button,
+input,
+select,
+textarea,
+pre,
+code,
+kbd,
+samp {
+  font-family: inherit;
+}

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import '~/assets/admin/index.css';
-import '~/assets/fonts/bubble-candy/bubble-candy.css';
 import SakuraFlower from '~/features/admin/visuals/SakuraFlower.vue';
 const { t, routePath } = useCoolI18n();
 import type { NuxtError } from '#app';
@@ -42,7 +41,7 @@ useHead(() => ({
     ),
     url('/sakura/images/default/hd.webp') center / cover;
   color: var(--sakura-text);
-  font-family: var(--sakura-font);
+  font-family: var(--site-font);
 }
 .error-card {
   width: min(100%, 580px);

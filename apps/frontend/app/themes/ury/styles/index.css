@@ -1,5 +1,5 @@
 /* Ury owns this entire visual surface; build-time scoping isolates every rule. */
-/* Minimal and literary: serif everywhere, light or dark follows the device. */
+/* Minimal and literary: light or dark follows the device. */
 :root {
   --ury-page: #fdfcf9;
   --ury-text: #292925;
@@ -13,11 +13,6 @@
   --ury-code-number: #8a6a3a;
   --ury-code-title: #3f5a7a;
   --ury-code-comment: #8c8b84;
-  --ury-font:
-    Georgia, 'Times New Roman', 'Noto Serif SC', 'Source Han Serif SC',
-    'Noto Serif CJK SC', 'Songti SC', STSong, SimSun, serif;
-  /* Courier is a serif monospace, so code keeps the serif voice. */
-  --ury-mono: 'Courier New', Courier, 'Songti SC', STSong, monospace;
   --ury-column: 760px;
   color-scheme: light dark;
 }
@@ -51,7 +46,7 @@ body {
   margin: 0;
   background: var(--ury-page);
   color: var(--ury-text);
-  font: calc(18px * var(--site-font-scale, 1)) / 1.85 var(--ury-font);
+  font: calc(18px * var(--site-font-scale, 1)) / 1.85 var(--site-font);
   overflow-wrap: anywhere;
 }
 a {
@@ -357,9 +352,6 @@ h2 {
 }
 .ury-prose :is(img, video, audio, iframe) {
   max-width: 100%;
-}
-.ury-prose :is(code, pre) {
-  font-family: var(--ury-mono);
 }
 .ury-prose :not(pre) > code {
   padding: 0.1em 0.3em;

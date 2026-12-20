@@ -1,6 +1,6 @@
 /* Element Plus consumes the same semantic palette and text scale as the reader. */
 :root {
-  --el-font-family: var(--sakura-font);
+  --el-font-family: var(--site-font);
   --el-font-size-base: calc(14px * var(--sakura-font-scale));
   --el-font-size-extra-large: calc(20px * var(--sakura-font-scale));
   --el-font-size-large: calc(18px * var(--sakura-font-scale));
@@ -8,7 +8,6 @@
   --el-font-size-small: calc(13px * var(--sakura-font-scale));
   --el-font-size-extra-small: calc(12px * var(--sakura-font-scale));
   font-family: var(--el-font-family);
-  font-synthesis: style;
 
   --el-color-primary: var(--sakura-accent);
   --el-color-primary-light-3: var(--sakura-accent-light-3);
