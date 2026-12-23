@@ -259,6 +259,7 @@ function trunk(b: ToonBuilder, sacred: boolean) {
 // so the back and underside of the tree have the same detail as the front.
 function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
   const batches = new Map<Tone, number[]>();
+  let pollenCandidates = 0;
   function batch(tone: Tone) {
     if (!batches.has(tone)) batches.set(tone, []);
     return batches.get(tone)!;
@@ -273,7 +274,11 @@ function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
     const u = new THREE.Vector3(n.z, 0, -n.x).normalize();
     const v = new THREE.Vector3().crossVectors(n, u);
     const petals = batch(tone);
-    const middle = center.clone().addScaledVector(n, 0.035 * r);
+    // Keep one in five yellow centers without shifting the seeded branches.
+    const middle =
+      (sacred || r > 0.32) && pollenCandidates++ % 5 === 0
+        ? center.clone().addScaledVector(n, 0.035 * r)
+        : null;
     for (let j = 0; j < 5; j++) {
       const a = phase + (tau * j) / 5;
       const dir = u
@@ -304,7 +309,7 @@ function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
           ];
       for (let k = 1; k < edge.length; k++)
         petals.push(...center, ...edge[k - 1]!, ...edge[k]!);
-      if (sacred || r > 0.32)
+      if (middle)
         batch('pollen').push(
           ...middle,
           ...point(0.19, -0.14),
