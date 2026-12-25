@@ -19,13 +19,15 @@ function surface(
   basin: Pool | typeof spring,
   impact?: THREE.Vector4,
 ) {
+  const fish = pond && basin !== plungePool;
   const material = new THREE.MeshToonMaterial({
     name: pond ? 'pool' : 'cascade',
     gradientMap: ramp,
     color: waterColor,
     side: THREE.DoubleSide,
   });
-  material.customProgramCacheKey = () => material.name;
+  material.customProgramCacheKey = () =>
+    fish ? 'pool-with-fish' : material.name;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.flowTime = shared.time;
     shader.uniforms.impact = { value: impact ?? new THREE.Vector4(0, 0, 0, 0) };
@@ -56,7 +58,7 @@ function surface(
         float shimmer=hazeNoise(uv*3.2-vec2(.035,.09)*flowTime);
         return mix(vec3(1.22,1.12,.99),vec3(.53,.83,.93),depth)*(.93+.14*shimmer);
       }
-      ${pond ? goldfishGlsl : ''}
+      ${fish ? goldfishGlsl : ''}
       ${shader.fragmentShader}`
       .replace(
         '#include <color_fragment>',
@@ -68,9 +70,15 @@ function surface(
           // Use the same coordinates as the stream in the outlet overlap.
           float mouth=smoothstep(.16,.38,fromPool.y)*(1.-smoothstep(.45,.7,abs(fromPool.x)));
           diffuseColor.rgb*=poolTint(mix(coord,fromPool,mouth));
+          ${
+            fish
+              ? `
           vec2 p=coord*3.6;
           addGoldfish(diffuseColor.rgb,p,0.5,0.72,.22,.32,2.,vec3(.98,.13,.05),vec3(.98,.94,.77));
           addGoldfish(diffuseColor.rgb,p,-.7,.1,.2,.28,5.,vec3(.92,.29,.01),vec3(.85,.04,.02));
+          `
+              : ''
+          }
           // Aerated water spreads from the actual foot of the sheet.
           if (impact.w > 0.) {
             vec2 delta=(waterPoint.xz-impact.xz)/impact.w;

@@ -1,6 +1,8 @@
 import { nearWater, onSummit } from './summit';
 /** The shrine court stays at zero above the valley floor. */
 export const valley = { floor: -30, bottom: -34, radius: 145 };
+// The small shrine looks across the saddle from the companion summit.
+export const hokora = { x: 20.98, y: -2.95, z: -4.16, yaw: -0.78, scale: 0.5 };
 export const lookout = { half: 1.85, end: -9.75 };
 export const terrace = { top: 0.72, front: -0.45, back: -7.85, half: 3.75 };
 export const hall = { x: 0, z: -3.95, floor: 1.42, width: 3.7, depth: 2.4 };

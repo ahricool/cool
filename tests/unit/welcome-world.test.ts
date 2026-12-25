@@ -12,6 +12,7 @@ import {
 } from '../../apps/frontend/app/features/welcome/daylight';
 import {
   groundAt,
+  hokora,
   cherrySwing,
   sakuraTrees,
   waterSlimes,
@@ -41,6 +42,7 @@ import {
   dressLedge,
   type LedgeLife,
 } from '../../apps/frontend/app/features/welcome/ledge';
+import { createGardenLife } from '../../apps/frontend/app/features/welcome/life';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
 import { createCherrySwing } from '../../apps/frontend/app/features/welcome/cherry';
@@ -62,6 +64,7 @@ import {
   cascades,
   middlePool,
   plungePool,
+  poolRadius,
   streamGeometry,
 } from '../../apps/frontend/app/features/welcome/stream';
 import {
@@ -288,11 +291,15 @@ test('the panorama frames the shrine and plunge pool at the zoom limit', () => {
     camera.updateMatrixWorld();
     for (const point of [
       new THREE.Vector3(0, 6, -4),
-      new THREE.Vector3(
-        plungePool.x,
-        plungePool.y,
-        plungePool.z + plungePool.r,
-      ),
+      ...Array.from({ length: 72 }, (_, i) => {
+        const angle = (i * Math.PI) / 36;
+        const radius = poolRadius(plungePool, angle);
+        return new THREE.Vector3(
+          plungePool.x + Math.cos(angle) * radius,
+          plungePool.y,
+          plungePool.z + Math.sin(angle) * radius,
+        );
+      }),
     ]) {
       point.project(camera);
       assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1);
@@ -426,6 +433,50 @@ test('ema, shared cords and white cloth follow daylight without accumulating tin
   geometry.dispose();
   for (const material of [wood, cord, cloth, icon, blossom, petals])
     material.dispose();
+});
+
+test('only three courtyard and two pool fireflies draw by day, with rain shelter at any hour', () => {
+  for (const mobile of [true, false]) {
+    const ramp = createRamp();
+    const life = createGardenLife(createSharedUniforms(), ramp, mobile, {
+      grass: [],
+      fireflies: [new THREE.Vector3(2, -8, 3)],
+    });
+    try {
+      const swarm = life.root.getObjectByName('fireflies');
+      assert.ok(swarm instanceof THREE.Points);
+      const geometry = swarm.geometry as THREE.BufferGeometry;
+      const positions = geometry.getAttribute('position');
+      const day = geometry.getAttribute('activeByDay');
+      for (const hour of [12, 0, 12]) {
+        life.setGlow(daylightAt(hour), 1);
+        assert.ok(swarm.visible);
+        assert.equal(
+          geometry.drawRange.count,
+          hour === 12 ? 5 : positions.count,
+        );
+        life.setGlow(daylightAt(hour, 1), 1);
+        assert.ok(!swarm.visible);
+      }
+      assert.equal(positions.count, (mobile ? 6 : 10) + 2 + 1);
+      let pond = 0;
+      for (let i = 0; i < positions.count; i++) {
+        assert.equal(day.getX(i), Number(i < 5));
+        if (i >= 5 || positions.getY(i) >= 0) continue;
+        assert.ok(Math.abs(positions.getY(i) - plungePool.y - 0.7) < 0.001);
+        pond++;
+      }
+      assert.equal(pond, 2);
+    } finally {
+      life.root.traverse((o) => {
+        if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
+          o.geometry.dispose();
+          o.material.dispose();
+        }
+      });
+      ramp.dispose();
+    }
+  }
 });
 
 test('sun and moon move between lighting ticks and stop at a held hour', () => {
@@ -921,6 +972,32 @@ test('the summit stands above the valley with a waterfall and no trail lights', 
       new THREE.Vector3(0, 2, 5.5),
       new THREE.Vector3(0, -1, 0),
     );
+    // The companion summit supports all four posts of the open shrine.
+    const shrine = new THREE.Matrix4()
+      .makeRotationY(hokora.yaw)
+      .scale(new THREE.Vector3().setScalar(hokora.scale))
+      .setPosition(hokora.x, hokora.y, hokora.z);
+    for (const [x, z] of [
+      [-0.62, -0.5],
+      [0.62, -0.5],
+      [-0.62, 0.57],
+      [0.62, 0.57],
+    ] as const) {
+      ray.ray.origin.set(x, 0.04, z).applyMatrix4(shrine);
+      const turf = ray.intersectObjects(ground, false)[0];
+      assert.ok(turf && Math.abs(turf.point.y - hokora.y) < 0.001);
+    }
+    ray.ray.origin.set(0, 3, -0.12).applyMatrix4(shrine);
+    const ridge = ray.intersectObjects(ground, false)[0]!;
+    assert.ok(Math.abs(ridge.point.y - hokora.y - 1) < 0.05);
+    // From the open front the ray reaches the back wall unimpeded.
+    const porch = new THREE.Raycaster(
+      new THREE.Vector3(0, 0.74, 1).applyMatrix4(shrine),
+      new THREE.Vector3(0, 0, -1).transformDirection(shrine),
+    );
+    const wall = porch.intersectObjects(ground, false)[0]!;
+    assert.ok(Math.abs(wall.distance / hokora.scale - 1.465) < 0.01);
+    ray.ray.origin.set(0, 2, 5.5);
     // The southern promontory extends beyond the paving, then drops away.
     assert.equal(ray.intersectObjects(ground, false)[0]!.point.y, 0);
     ray.ray.origin.z = 9.5;

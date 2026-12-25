@@ -6,6 +6,7 @@ import {
   emaRack,
   groundAt,
   hall,
+  hokora,
   noticeBoard,
   office,
   offeringBox,
@@ -1430,6 +1431,101 @@ export function smallGable(
     frontDrop: depth * 0.32,
     backDrop: depth * 0.32,
     thickness: 0.08,
+  });
+}
+
+/** Small wayside shrine on the companion summit. Local +Z faces the approach. */
+export function buildHokora(b: ToonBuilder) {
+  const { x, y, z, yaw, scale } = hokora;
+  const placement = new THREE.Matrix4()
+    .makeRotationY(yaw)
+    .scale(new THREE.Vector3(scale, scale, scale))
+    .setPosition(x, y, z);
+  b.withTransform(placement, () => {
+    const trim = { outline: false };
+    // An open porch on four posts, with low rails and a recessed back wall.
+    b.box(1.52, 0.12, 1.23, 'redDark', 0, 0.31, 0);
+    b.box(1.56, 0.055, 1.26, 'woodLight', 0, 0.395, 0);
+    b.box(1.18, 0.94, 0.07, 'woodDark', 0, 0.89, -0.5);
+    b.box(1.08, 0.4, 0.04, 'paper', 0, 1.09, -0.46);
+    for (const side of [-1, 1]) {
+      const px = side * 0.62;
+      for (const pz of [-0.5, 0.57]) {
+        b.box(0.115, 1.41, 0.115, 'red', px, 0.72, pz);
+        b.box(0.15, 0.14, 0.15, 'woodDark', px, 0.049, pz);
+        b.box(0.153, 0.024, 0.153, 'gold', px, 0.11, pz, trim);
+      }
+      b.box(0.1, 0.1, 1.41, 'redDark', px, 1.35, 0);
+      b.box(0.05, 0.055, 1.12, 'red', side * 0.72, 0.59, 0);
+      for (const pz of [-0.53, 0, 0.53])
+        b.box(0.045, 0.19, 0.045, 'redDark', side * 0.72, 0.5, pz, trim);
+    }
+    // The gable faces the viewer, with vermilion bargeboards below the dark roof.
+    const half = slope(0.96, 0.49, 0.035, 8);
+    const profile = [
+      ...half
+        .slice(1)
+        .reverse()
+        .map(([u, v]) => [-u, v] as const),
+      ...half,
+    ];
+    const layer = (
+      depth: number,
+      thickness: number,
+      height: number,
+      tone: Tone,
+    ) => {
+      const shape = new THREE.Shape([
+        ...profile.map(([u, v]) => new THREE.Vector2(u, v)),
+        ...profile
+          .slice()
+          .reverse()
+          .map(([u, v]) => new THREE.Vector2(u, v - thickness)),
+      ]);
+      b.part(
+        new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }),
+        tone,
+        0,
+        height,
+        -depth / 2,
+      );
+    };
+    layer(1.47, 0.105, 1.87, 'redDark');
+    layer(1.55, 0.07, 1.94, 'roofEdge');
+    b.box(0.12, 0.11, 1.63, 'roofEdge', 0, 1.957, 0);
+    for (const side of [-1, 1]) {
+      const pz = side * 0.57;
+      b.box(1.49, 0.095, 0.11, 'red', 0, 1.35, pz);
+      b.box(0.13, 0.44, 0.12, 'redDark', 0, 1.6, pz);
+    }
+    b.cylinder(0.072, 0.072, 0.04, 'gold', 0, 1.55, 0.65, 12, {
+      rotation: [Math.PI / 2, 0, 0],
+    });
+
+    const rope = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.62, 1.32, 0.65),
+      new THREE.Vector3(0, 1.115, 0.69),
+      new THREE.Vector3(0.62, 1.32, 0.65),
+    ]);
+    b.part(new THREE.TubeGeometry(rope, 16, 0.038, 7), 'straw', 0, 0, 0);
+    for (const t of [0, 0.22, 0.41, 0.59, 0.78, 1]) {
+      const p = rope.getPoint(t);
+      if (t === 0 || t === 1) {
+        b.cylinder(0.065, 0.027, 0.27, 'straw', p.x, p.y - 0.14, p.z, 7);
+        continue;
+      }
+      for (let i = 0; i < 4; i++)
+        b.box(
+          0.068,
+          0.073,
+          0.014,
+          'white',
+          p.x + (i % 2 ? 0.021 : -0.021),
+          p.y - 0.052 - i * 0.052,
+          p.z,
+          trim,
+        );
+    }
   });
 }
 
