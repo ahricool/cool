@@ -1,7 +1,8 @@
 import type { LedgeLife } from './ledge';
 import { onSummit } from './summit';
 import * as THREE from 'three';
-import { cherryPetalStart } from './cherry';
+import { cherryPetalStart, createCherrySwing } from './cherry';
+import { createWaterSlimes } from './slimes';
 import { createBasinWater } from './basin';
 import type { Daylight } from './daylight';
 import {
@@ -563,6 +564,8 @@ export function createGardenLife(
   const { motes, uniforms } = buildMotes(shared, mobile ? 26 : 48);
   const night = buildFireflies(shared, mobile ? 6 : 10, ledges.fireflies);
   const basin = createBasinWater(shared, ramp);
+  const slimes = createWaterSlimes(shared);
+  const swing = createCherrySwing(shared, ramp);
   root.add(
     buildDangling(shared, ramp),
     buildGrass(shared, ramp, mobile ? 260 : 520, ledges.grass),
@@ -570,6 +573,8 @@ export function createGardenLife(
     motes,
     night.fireflies,
     basin.root,
+    slimes.root,
+    swing.root,
   );
   return {
     root,
@@ -584,6 +589,8 @@ export function createGardenLife(
     update(time: number) {
       falling.update(time);
       basin.update(time);
+      slimes.update(time);
+      swing.update(time);
     },
   };
 }

@@ -12,6 +12,9 @@ import {
 } from '../../apps/frontend/app/features/welcome/daylight';
 import {
   groundAt,
+  cherrySwing,
+  sakuraTrees,
+  waterSlimes,
   isLawn,
   obstacles,
   valley,
@@ -40,7 +43,10 @@ import {
 } from '../../apps/frontend/app/features/welcome/ledge';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
+import { createCherrySwing } from '../../apps/frontend/app/features/welcome/cherry';
+import { createSky } from '../../apps/frontend/app/features/welcome/sky';
 import { createClouds } from '../../apps/frontend/app/features/welcome/clouds';
+import { createWaterSlimes } from '../../apps/frontend/app/features/welcome/slimes';
 import { createSnow } from '../../apps/frontend/app/features/welcome/snow';
 import {
   ToonBuilder,
@@ -95,7 +101,11 @@ test('welcome garden has finite geometry in toon and ink batches', () => {
     for (const object of world.children) {
       assert.ok(object instanceof THREE.Mesh);
       const position = object.geometry.getAttribute('position');
-      assert.equal(position.count % 3, 0);
+      const indices = object.geometry.index;
+      assert.equal((indices?.count ?? position.count) % 3, 0);
+      if (indices) {
+        for (const index of indices.array) assert.ok(index < position.count);
+      }
       for (let i = 0; i < position.count; i++)
         assert.ok(
           [position.getX(i), position.getY(i), position.getZ(i)].every(
@@ -120,10 +130,68 @@ test('welcome garden has finite geometry in toon and ink batches', () => {
       }
     }
     const bounds = new THREE.Box3().setFromObject(world);
-    assert.ok(bounds.max.y > 8.9, 'old cherry rises above the roof');
+    // The old cherry is the only tall flowering tree behind the west court.
+    const crown = new THREE.Box3();
+    const cap = new THREE.Box3();
+    const point = new THREE.Vector3();
+    for (const mesh of fills(world)) {
+      if (mesh.name !== 'blossom') continue;
+      const positions = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < positions.count; i++) {
+        point.fromBufferAttribute(positions, i);
+        if (point.y <= 3.5 || point.x >= 0) continue;
+        crown.expandByPoint(point);
+        if (point.y > 8.5) cap.expandByPoint(point);
+      }
+    }
+    const base = crown.getSize(new THREE.Vector3());
+    const top = cap.getSize(new THREE.Vector3());
+    for (const size of [base, top])
+      assert.ok(
+        Math.abs(size.z / size.x - 1) < 0.12,
+        'round crown in plan view',
+      );
+    assert.ok(
+      top.x < base.x * 0.7 && top.z < base.z * 0.7,
+      'crown tapers toward the top',
+    );
+    assert.ok(
+      crown.max.y > 9.6 && crown.max.y < 9.8,
+      'rounded top of the old cherry',
+    );
+    assert.ok(crown.max.x > -1.8, 'east fork extends over the roof');
+    assert.ok(
+      Math.abs(crown.getCenter(point).x - sakuraTrees[0]!.x) < 0.6,
+      'balanced crown',
+    );
     assert.ok(bounds.min.z <= lookout.end, 'deck projects beyond rear wall');
   } finally {
     release(world);
+  }
+});
+
+test('the small swing hangs to the right of the old cherry and clears the terrace', () => {
+  const swing = createCherrySwing(createSharedUniforms(), createRamp());
+  const anchor = swing.root.position.clone();
+  const { x, z, seat, amplitude } = cherrySwing;
+  try {
+    assert.ok(x > sakuraTrees[0]!.x && onSummit(x, z));
+    assert.ok(!canStand(x, z));
+    const rest = new THREE.Box3().setFromObject(swing.root);
+    assert.ok(rest.max.x - rest.min.x <= 1.01);
+    const quarterPeriod = (Math.PI / 2) * Math.sqrt((anchor.y - seat) / 9.81);
+    for (const direction of [1, -1]) {
+      swing.update(quarterPeriod * (direction === 1 ? 1 : 3));
+      assert.deepEqual(swing.root.position, anchor);
+      assert.ok(Math.abs(swing.root.rotation.x - direction * amplitude) < 1e-6);
+      const bounds = new THREE.Box3().setFromObject(swing.root);
+      assert.ok(bounds.min.y > groundAt(x, z) && bounds.max.x < -terrace.half);
+      assert.ok(!canStand(x, bounds.min.z) && !canStand(x, bounds.max.z));
+    }
+    swing.update(0);
+    assert.equal(swing.root.rotation.x, 0);
+  } finally {
+    release(swing.root);
   }
 });
 
@@ -186,11 +254,12 @@ test('initial desktop and portrait views keep the entire hilltop shrine clear of
   }
 });
 
-test('the entrance moves 12% closer along the same line to the courtyard', () => {
+test('the entrance starts at the zoom limit on the original courtyard sight line', () => {
   const camera = createWelcomeCamera(16 / 9);
   const original = new THREE.Vector3(10.8, 9.4, 31.4).sub(welcomeFocus);
   const offset = camera.position.clone().sub(welcomeFocus);
-  assert.ok(offset.distanceTo(original.multiplyScalar(0.88)) < 1e-6);
+  assert.ok(offset.angleTo(original) < 1e-6);
+  assert.ok(Math.abs(offset.length() - welcomeCameraLimits.maxDistance) < 1e-6);
   assert.deepEqual(welcomeFocus.toArray(), [0, 0.88, 1.5]);
   assert.ok(Math.abs(camera.fov - 38) < 1e-6);
   assert.ok(
@@ -201,12 +270,12 @@ test('the entrance moves 12% closer along the same line to the courtyard', () =>
 });
 
 test('the panorama frames the shrine and plunge pool at the zoom limit', () => {
-  const [eye, target] = welcomeViews['0']!;
-  assert.equal(welcomeCameraLimits.maxDistance, 43);
+  const [eye, target, framing] = welcomeViews['0']!;
+  assert.equal(welcomeCameraLimits.maxDistance, (43 * 2) / 3);
   const focus = new THREE.Vector3(...target);
   for (const aspect of [16 / 9, 9 / 16]) {
     const camera = createWelcomeCamera(aspect);
-    fitWelcomeCamera(camera, aspect, false);
+    fitWelcomeCamera(camera, aspect, framing);
     camera.position
       .set(...eye)
       .sub(focus)
@@ -227,6 +296,33 @@ test('the panorama frames the shrine and plunge pool at the zoom limit', () => {
     ]) {
       point.project(camera);
       assert.ok(Math.abs(point.x) < 1 && Math.abs(point.y) < 1);
+    }
+  }
+});
+
+test('the rear, falls and overhead presets keep the old cherry in frame', () => {
+  const tree = sakuraTrees[0]!;
+  for (const key of ['3', '4', '5']) {
+    const [eye, target, framing] = welcomeViews[key]!;
+    const focus = new THREE.Vector3(...target);
+    for (const aspect of [16 / 9, 9 / 16]) {
+      const camera = createWelcomeCamera(aspect);
+      fitWelcomeCamera(camera, aspect, framing);
+      camera.position
+        .set(...eye)
+        .sub(focus)
+        .setLength(welcomeCameraLimits.maxDistance)
+        .add(focus);
+      camera.lookAt(focus);
+      camera.updateMatrixWorld();
+      for (const [x, y, z] of [
+        [0, 9.7, 0],
+        [-5.5, 4, 0],
+        [0, 4, -5.5],
+      ] as const) {
+        const p = new THREE.Vector3(tree.x + x, y, tree.z + z).project(camera);
+        assert.ok(Math.abs(p.x) < 1 && Math.abs(p.y) < 1, 'preset ' + key);
+      }
     }
   }
 });
@@ -332,15 +428,71 @@ test('ema, shared cords and white cloth follow daylight without accumulating tin
     material.dispose();
 });
 
-test('cloud layers drift independently and follow the sky lighting', () => {
+test('sun and moon move between lighting ticks and stop at a held hour', () => {
+  const sky = createSky(createSharedUniforms(), true);
+  const dome = sky.root.children.find((child) => child instanceof THREE.Mesh);
+  assert.ok(
+    dome instanceof THREE.Mesh && dome.material instanceof THREE.ShaderMaterial,
+  );
+  const { uniforms } = dome.material;
+  try {
+    for (const [body, hour] of [
+      ['sun', 12],
+      ['moon', 24],
+    ] as const) {
+      sky.setDaylight(daylightAt(hour));
+      const direction = uniforms[body]!.value as THREE.Vector3;
+      const step = 24 / 600 / 30;
+      sky.update(0, hour - step, 1);
+      const before = direction.clone();
+      sky.update(1 / 30, hour, 1);
+      const middle = direction.clone();
+      sky.update(2 / 30, (hour + step) % 24, 1);
+      assert.ok(before.x < middle.x && middle.x < direction.x);
+      assert.ok(
+        Math.abs(before.distanceTo(middle) - middle.distanceTo(direction)) <
+          1e-8,
+      );
+      const held = direction.clone();
+      sky.update(1, (hour + step) % 24, 0);
+      assert.ok(direction.equals(held));
+      assert.equal(uniforms[body + 'Shown']!.value, 0);
+    }
+  } finally {
+    sky.root.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        child.material.dispose();
+      }
+    });
+  }
+});
+
+test('the cat cloud stays fixed while the drifting banks share its sky lighting', () => {
   for (const mobile of [true, false]) {
     const { root, update, setDaylight } = createClouds(
       createSharedUniforms(),
       mobile,
     );
     try {
+      const cat = root.getObjectByName('cat-cloud');
+      assert.ok(cat instanceof THREE.Mesh);
+      const profiles = cat.geometry.getAttribute('profile');
+      const kinds = cat.geometry.getAttribute('kind');
+      const head = Array.from({ length: kinds.count }, (_, i) => i).find(
+        (i) => kinds.getX(i) === 2,
+      );
+      assert.ok(head !== undefined);
+      assert.equal(profiles.getX(head), 22);
+      cat.updateMatrixWorld();
+      const initial = cat.matrixWorld.clone();
       update(10);
-      const angles = root.children.map((layer) => layer.rotation.y);
+      cat.updateMatrixWorld();
+      assert.ok(cat.matrixWorld.equals(initial));
+      const angles = root.children
+        .filter((layer) => layer !== cat)
+        .map((layer) => layer.rotation.y);
+      assert.ok(angles.every((angle) => angle !== 0));
       assert.ok(new Set(angles).size > 1);
       update(0);
       assert.ok(root.children.every((layer) => layer.rotation.y === 0));
@@ -472,6 +624,35 @@ test('two descending water ribbons meet their pools with continuous arc length',
     }
     assert.ok(uv.getY(pos.count - 1) > 9);
     geometry.dispose();
+  }
+});
+
+test('slimes hop above dry ground and leave the water and walking route clear', () => {
+  const { root, update } = createWaterSlimes(createSharedUniforms());
+  try {
+    const bodies = root.children.filter(
+      (child) =>
+        child instanceof THREE.Mesh && child.material.name === 'water-slime',
+    );
+    assert.equal(bodies.length, waterSlimes.length);
+    for (const { x, z, r } of waterSlimes) {
+      assert.ok(onSummit(x, z, r) && !nearWater(x, z, r));
+      assert.ok(!canStand(x, z) && !isLawn(x, z));
+    }
+    const peaks = bodies.map(() => 0);
+    for (let frame = 0; frame < 120; frame++) {
+      update(frame / 24);
+      bodies.forEach(({ position, scale }, i) => {
+        const { x, z, r } = waterSlimes[i]!;
+        const height = position.y - groundAt(x, z);
+        assert.ok(height >= 0);
+        peaks[i] = Math.max(peaks[i]!, height);
+        assert.ok(Math.abs(scale.x * scale.y * scale.z - r ** 3) < 1e-7);
+      });
+    }
+    assert.ok(peaks.every((h) => h > 0));
+  } finally {
+    release(root);
   }
 });
 

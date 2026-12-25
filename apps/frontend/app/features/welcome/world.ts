@@ -21,6 +21,7 @@ import { createRamp, createSharedUniforms } from './toon';
 import {
   createWelcomeCamera,
   fitWelcomeCamera,
+  type WelcomeFraming,
   welcomeViews,
   panWelcomeCamera,
   welcomeCameraLimits,
@@ -60,6 +61,7 @@ export function mountWelcomeWorld(
   unavailable: () => void,
   /** Controls anchoring the sun doll and the suspended ema chain. */
   menuControls?: HTMLElement,
+  sampleHour?: () => number,
 ): WelcomeWorld {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = host.clientWidth < 700;
@@ -195,7 +197,7 @@ export function mountWelcomeWorld(
     shared.rim.value
       .copy(state.skyColor)
       .multiplyScalar(0.05 + state.day * 0.13);
-    sky.update(time);
+    sky.update(time, sampleHour?.() ?? hourNow, state.clearSky);
     life.update(time);
     daylight.flicker(time);
     const flame =
@@ -263,7 +265,7 @@ export function mountWelcomeWorld(
   let menuReady = false;
   const pressedKeys = new Set<string>();
   // Fixed inspection views keep the same free orbit and pan controls.
-  let summitView = true;
+  let framing: WelcomeFraming = 'summit';
   function keyForEvent(event: KeyboardEvent) {
     const key = event.code.startsWith('Key')
       ? event.code.slice(3).toLowerCase()
@@ -289,8 +291,8 @@ export function mountWelcomeWorld(
     const view = welcomeViews[key];
     if (view) {
       clearKeys();
-      summitView = false;
-      fitWelcomeCamera(camera, camera.aspect, summitView);
+      framing = view[2];
+      fitWelcomeCamera(camera, camera.aspect, framing);
       camera.position.set(...view[0]);
       controls.target.set(...view[1]);
       controls.update();
@@ -299,8 +301,8 @@ export function mountWelcomeWorld(
     }
     if (key === 'r' || key === '1') {
       clearKeys();
-      summitView = true;
-      fitWelcomeCamera(camera, camera.aspect, summitView);
+      framing = 'summit';
+      fitWelcomeCamera(camera, camera.aspect, framing);
       controls.reset();
       requestRender();
       return;
@@ -385,7 +387,7 @@ export function mountWelcomeWorld(
       viewportHeight = h;
       renderer.setSize(w, h);
       composer?.setSize(w, h);
-      fitWelcomeCamera(camera, w / h, summitView);
+      fitWelcomeCamera(camera, w / h, framing);
     }
     menu?.layout();
     requestRender();

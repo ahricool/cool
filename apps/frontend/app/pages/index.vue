@@ -53,9 +53,21 @@ function syncClock() {
   weatherUntil = lastTick + WEATHER_MS;
   clock = setInterval(tick, 250);
 }
+// The sky samples this same clock between the less frequent lighting/UI ticks.
+function sampleHour(now = performance.now()) {
+  if (
+    state.value !== 'ready' ||
+    dragging.value ||
+    motion?.matches ||
+    document.hidden
+  )
+    return hour.value;
+  const elapsed = Math.min(now - lastTick, 1000);
+  return (hour.value + (elapsed / DAY_MS) * 24) % 24;
+}
 function tick() {
   const now = performance.now();
-  const elapsed = Math.min(now - lastTick, 1000);
+  hour.value = sampleHour(now);
   lastTick = now;
   if (document.hidden || state.value !== 'ready') return;
   if (now >= weatherUntil) {
@@ -63,8 +75,6 @@ function tick() {
     weather.value = roll < 0.1 ? 'snow' : roll < 0.2 ? 'rain' : 'clear';
     weatherUntil = now + WEATHER_MS;
   }
-  if (dragging.value) return;
-  hour.value = (hour.value + (elapsed / DAY_MS) * 24) % 24;
 }
 useHead({ title: '梦桜' });
 onMounted(async () => {
@@ -78,6 +88,7 @@ onMounted(async () => {
         clearInterval(clock);
       },
       controls.value,
+      sampleHour,
     );
     world.setHour(hour.value);
     state.value = 'ready';

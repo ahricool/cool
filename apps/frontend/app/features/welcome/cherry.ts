@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { sakuraTrees } from './layout';
+import { cherrySwing, sakuraTrees } from './layout';
 import { summitTrees } from './summit';
 import {
   cherryTones,
   palette,
   seeded,
   type Tone,
-  type ToonBuilder,
+  ToonBuilder,
+  type SharedUniforms,
 } from './toon';
 
 const bloomTones = {
@@ -63,8 +64,20 @@ const tau = Math.PI * 2;
 type Point = THREE.Vector3Tuple;
 type Limb = [number, number, number, number];
 
-// Expand around the middle of the crown to keep the upper sprays in frame.
-// Ease into the new branch heights above the trunk and its sacred rope.
+// Stretch only the old crown above its first fork, leaving the roots,
+// trunk and shimenawa at their original heights.
+const crownStretch = 1.25 * 0.9;
+function liftCrown(y: number, sacred: boolean) {
+  if (!sacred) return y;
+  // Keep the first fork and swing pivot fixed. Compress only the upper crown.
+  const base = 2.2;
+  const lower = Math.min(y, base);
+  return (
+    lower +
+    Math.max(0, lower - 1.8) * 0.25 +
+    Math.max(0, y - base) * crownStretch
+  );
+}
 const crownMiddle = 4.5;
 function crownScale(sacred: boolean) {
   return sacred ? 1.2 : 1;
@@ -72,9 +85,12 @@ function crownScale(sacred: boolean) {
 
 function branchHeight(y: number, sacred: boolean) {
   const scale = (4 / 3) * crownScale(sacred);
-  return (
+  return liftCrown(
     y +
-    (y - crownMiddle) * (scale - 1) * THREE.MathUtils.smoothstep(y, 1.8, 3.25)
+      (y - crownMiddle) *
+        (scale - 1) *
+        THREE.MathUtils.smoothstep(y, 1.8, 3.25),
+    sacred,
   );
 }
 
@@ -101,6 +117,33 @@ const sprays: Limb[] = [
   [0.82, 4.17, 2.32, 0.77],
 ];
 
+// Branch tips on the old tree, including the north side and the hall.
+const oldSprays: Limb[] = [
+  // Fan out in depth near the base and taper towards the crown.
+  ...sprays.map(([x, y, z, r]): Limb => [
+    x,
+    y,
+    z * (1 + 0.37 * (1 - THREE.MathUtils.smoothstep(y, 4.1, 5.5))),
+    r,
+  ]),
+  [-2.54, 4.21, -3.24, 1.03],
+  [-1.57, 3.76, -3.72, 1.07],
+  [-1.84, 5.12, -2.02, 1.09],
+  [0.03, 3.93, -4.38, 1.02],
+  [1.94, 4.13, -3.51, 0.99],
+  [0.38, 5.44, -1.85, 1.0],
+  [-0.45, 4.65, -3.29, 1.04],
+  // The outer east fork clears the ridge, with a lower tier above the eaves.
+  [4.08, 4.8, -0.53, 0.93],
+  [2.96, 4.98, -1.77, 1.02],
+  [2.64, 5.26, 0.17, 1.12],
+  [4.12, 4.48, 1.48, 0.93],
+  [3.29, 4.72, 0.71, 1.03],
+  [3.3, 4.14, 1.92, 0.82],
+  [4.27, 4.32, 1.95, 0.84],
+  [3.66, 4.56, -2.28, 0.89],
+];
+
 // Share the actual canopy positions with the falling petals.
 export function cherryPetalStart(i: number) {
   // Half the petals come from the large crown. Cycle the other half
@@ -109,7 +152,8 @@ export function cherryPetalStart(i: number) {
   const smallCount = cherries.length - 1;
   const tree = cherries[i % 2 ? 1 + (visit % smallCount) : 0]!;
   const tip = tree.sacred ? visit : Math.floor(visit / smallCount) * 7;
-  const [x, y, z, r] = sprays[tip % sprays.length]!;
+  const tips = tree.sacred ? oldSprays : sprays;
+  const [x, y, z, r] = tips[tip % tips.length]!;
   const a = visit * 2.39996;
   const position = new THREE.Vector3(
     x + Math.cos(a) * r * 0.69,
@@ -307,8 +351,10 @@ function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
             point(0.97, 0.24),
             point(0.48, 0.35),
           ];
-      for (let k = 1; k < edge.length; k++)
-        petals.push(...center, ...edge[k - 1]!, ...edge[k]!);
+      // Each petal is a planar fan. Keep its vertices separate from the
+      // adjacent petal so that the crease between them stays visible.
+      petals.push(...center);
+      for (const point of edge) petals.push(...point);
       if (middle)
         batch('pollen').push(
           ...middle,
@@ -321,6 +367,20 @@ function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
     for (const [tone, xyz] of batches) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
+      if (tone !== 'pollen') {
+        const stride = sacred ? 6 : 5;
+        const count = xyz.length / 3;
+        const indices = new Uint32Array((count / stride) * (stride - 2) * 3);
+        let offset = 0;
+        for (let i = 0; i < count; i += stride) {
+          for (let j = 1; j < stride - 1; j++) {
+            indices[offset++] = i;
+            indices[offset++] = i + j;
+            indices[offset++] = i + j + 1;
+          }
+        }
+        geo.setIndex(new THREE.BufferAttribute(indices, 1));
+      }
       // Diffuse light through translucent petals. Keep the whorls legible
       // without lighting each tiny facet as a separate hard surface.
       geo.computeVertexNormals();
@@ -344,17 +404,18 @@ function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
   };
 }
 
-// The tree flowers directly on branching spurs. Alternate upright
-// buds and outward-facing blossoms, leaving sky between the longer sprays.
+// Alternate upright buds and outward-facing blossoms within each spray.
 function floweringSpray(
   b: ToonBuilder,
   flowers: ReturnType<typeof makeFlowers>,
   random: () => number,
   center: THREE.Vector3,
   r: number,
+  fill = false,
 ) {
   const phase = random() * tau;
   const { sacred, gradient } = flowers;
+  const rise = sacred ? crownStretch : 1;
   // Fewer, larger flowers read better on the small cliff and garden trees.
   const count = Math.ceil(sacred ? 3 + 16 * r * r : 1 + 7 * r * r);
   const blooms = sacred ? 10 : 7;
@@ -363,33 +424,43 @@ function floweringSpray(
     const out = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
     const reach = r * (0.39 + 0.65 * random());
     const tip = center.clone().addScaledVector(out, reach);
-    tip.y += (random() - 0.4) * r * 1.34;
+    tip.y += (random() - 0.4) * r * 1.34 * rise;
     // Let the uppermost flowers overhang the wood, keeping the skyline airy.
-    tip.y -= Math.max(0, tip.y - 7.35) * 0.21;
+    tip.y -= Math.max(0, tip.y - liftCrown(7.35, sacred)) * 0.21;
+    if (sacred) {
+      // Round the summit, leaving the low, spreading boughs free to overhang.
+      const dome = Math.max(4.25, 8.58 - 0.16 * (tip.x ** 2 + tip.z ** 2));
+      tip.y -= Math.max(0, tip.y - dome) * 0.76;
+    }
     const stem = tip.clone();
-    stem.y -= Math.max(0, stem.y - 7.1) * 0.52;
+    stem.y -= Math.max(0, stem.y - liftCrown(7.1, sacred)) * 0.52;
     const fork = center.clone().lerp(stem, 0.47);
     fork.y -= 0.11 * r;
-    b.beam(
-      center.toArray(),
-      fork.toArray(),
-      0.023,
-      'twig',
-      0.014,
-      { outline: false },
-      4,
-    );
-    b.beam(
-      fork.toArray(),
-      stem.toArray(),
-      0.015,
-      'twig',
-      0.006,
-      { outline: false },
-      4,
-    );
-    const spread = (0.15 + random() * 0.084) * (sacred ? 1 : 1.46);
-    const level = (tip.y - 2.25) * (sacred ? 1.32 : 1.16) + random() * 0.86;
+    // The old cherry has enough large branches to carry the whole flower mass.
+    if (!sacred) {
+      b.beam(
+        center.toArray(),
+        fork.toArray(),
+        0.023,
+        'twig',
+        0.014,
+        { outline: false },
+        4,
+      );
+      b.beam(
+        fork.toArray(),
+        stem.toArray(),
+        0.015,
+        'twig',
+        0.006,
+        { outline: false },
+        4,
+      );
+    }
+    const spread = (0.15 + random() * 0.084) * (sacred ? 1.075 : 1.46);
+    const level =
+      ((tip.y - liftCrown(2.25, sacred)) / rise) * (sacred ? 1.32 : 1.16) +
+      random() * 0.86;
     for (let k = 0; k < blooms; k++) {
       const a = angle + k * 2.4;
       const normal = new THREE.Vector3(
@@ -410,10 +481,22 @@ function floweringSpray(
           )
         ]!;
       const size = spread * (0.76 + 0.55 * random());
+      // Scallop the low overhang at the eaves, clear of the swing lashings.
+      // Draw all random samples first so the other sprays keep their positions.
+      if (
+        fill &&
+        center.x > 3.25 &&
+        center.z > 3 &&
+        pos.y < 3.03 + 0.19 * Math.sin(angle)
+      )
+        continue;
       flowers.bloom(pos, normal, size, tone, a);
       // Fill the inside of the spray without shifting its outer silhouette
       // or consuming random samples that determine the next branch.
       if (k % 3 === 1 && k < blooms - 1) {
+        // Thin only interior buds on the main boughs. Preserve the outer
+        // flowers and the independent sprays covering gaps in the crown.
+        if (sacred && !fill && k < 7) continue;
         const inner = normal
           .clone()
           .applyAxisAngle(THREE.Object3D.DEFAULT_UP, 1.2);
@@ -558,10 +641,67 @@ function buildCherry(b: ToonBuilder, tree: Cherry) {
       [15, 16, 17],
     ],
   ];
+  if (sacred) {
+    arms.push(
+      [
+        [
+          [-0.31, 3.31, -1.31, 0.165],
+          [-1.24, 3.66, -1.83, 0.13],
+          [-1.92, 3.83, -2.3, 0.085],
+          [-2.54, 4.21, -2.68, 0.028],
+        ],
+        [18, 19, 20],
+      ],
+      [
+        [
+          [-0.31, 3.31, -1.31, 0.14],
+          [0.16, 3.7, -2.02, 0.1],
+          [0.31, 3.73, -2.56, 0.08],
+          [0.03, 3.93, -2.97, 0.023],
+        ],
+        [21, 22, 23, 24],
+      ],
+      [
+        [
+          [0.89, 2.58, 0.19, 0.21],
+          [1.47, 3.57, -0.4, 0.188],
+          [2.6, 4.15, -0.58, 0.145],
+          [3.56, 4.71, -0.8, 0.09],
+          [4.64, 4.92, -0.53, 0.028],
+        ],
+        [25, 26, 27],
+      ],
+      [
+        [
+          [1.12, 3.49, 0.78, 0.16],
+          [2.16, 3.9, 1.16, 0.125],
+          [3.33, 4.05, 1.31, 0.089],
+          [4.12, 4.48, 1.48, 0.024],
+        ],
+        [28, 29, 30, 31],
+      ],
+      [
+        [
+          [2.6, 4.15, -0.58, 0.11],
+          [3.33, 4.32, -1.32, 0.065],
+          [4.18, 4.78, -1.68, 0.023],
+        ],
+        [32],
+      ],
+    );
+    // The last node of each branch meets its first spray.
+    for (const [path, tips] of arms) {
+      const [x, y, z] = oldSprays[tips[0]!]!;
+      const tip = path[path.length - 1]!;
+      path[path.length - 1] = [x, y, z, tip[3]];
+    }
+    swingBranch(b);
+  }
+  const canopy = sacred ? oldSprays : sprays;
   for (const [path, tips] of arms) {
     limb(b, path, 10, sacred);
     for (const [i, id] of tips.entries()) {
-      const [x, y, z, r] = sprays[id]!;
+      const [x, y, z, r] = canopy[id]!;
       const [ax, ay, az] = path[path.length - (i ? 3 : 2)]!;
       const joint = new THREE.Vector3(
         ax * 0.41 + x * 0.59,
@@ -581,7 +721,7 @@ function buildCherry(b: ToonBuilder, tree: Cherry) {
       joint.y = branchHeight(joint.y, sacred);
       const center = new THREE.Vector3(x, branchHeight(y, sacred), z);
       floweringSpray(b, flowers, random, center, r);
-      for (let j = 0; j < (sacred ? 5 : 3); j++) {
+      for (let j = 0; j < (sacred && id < sprays.length ? 5 : 3); j++) {
         const a = j * 2.4 + id,
           reach = r * (0.66 + random() * 0.51);
         const tip = center
@@ -589,18 +729,24 @@ function buildCherry(b: ToonBuilder, tree: Cherry) {
           .add(
             new THREE.Vector3(
               Math.cos(a) * reach,
-              (random() - 0.61) * r * 1.04 * crownScale(sacred),
+              (random() - 0.61) *
+                r *
+                1.04 *
+                crownScale(sacred) *
+                (sacred ? crownStretch : 1),
               Math.sin(a) * reach,
             ),
           );
-        const elbow = tip.clone().lerp(joint, 0.34);
-        elbow.y -= 0.13;
-        b.beam(joint.toArray(), elbow.toArray(), 0.044, 'bark', 0.026, {
-          outline: false,
-        });
-        b.beam(elbow.toArray(), tip.toArray(), 0.029, 'twig', 0.011, {
-          outline: false,
-        });
+        if (!sacred || j === 0) {
+          const elbow = tip.clone().lerp(joint, 0.34);
+          elbow.y -= 0.13;
+          b.beam(joint.toArray(), elbow.toArray(), 0.044, 'bark', 0.026, {
+            outline: false,
+          });
+          b.beam(elbow.toArray(), tip.toArray(), 0.029, 'twig', 0.011, {
+            outline: false,
+          });
+        }
         floweringSpray(b, flowers, random, tip, r * (0.34 + random() * 0.25));
         if (
           y < 4.9 &&
@@ -611,5 +757,211 @@ function buildCherry(b: ToonBuilder, tree: Cherry) {
       }
     }
   }
+  if (sacred) {
+    const fillRandom = seeded(72136);
+    for (const [x, y, z, r] of crownFill) {
+      const center = new THREE.Vector3(x, branchHeight(y, true), z);
+      floweringSpray(b, flowers, fillRandom, center, r, true);
+    }
+  }
   flowers.finish();
+}
+
+// Independent sprays shape the silhouette without a lattice of dark twigs.
+// Their seed is separate so adjustments never reshuffle the main branches.
+const crownFill: Limb[] = [
+  // Lower forks, front and back.
+  [-3.26, 3.31, 0.68, 0.82],
+  [-2.25, 3.45, 1.18, 1.03],
+  [-1.56, 3.29, 0.51, 0.88],
+  [-2.62, 3.46, -1.12, 0.96],
+  [-1.18, 3.64, 2.06, 1.03],
+  [-0.32, 3.4, 1.55, 0.94],
+  [0.6, 3.57, 2.26, 1.04],
+  [1.52, 3.36, 1.57, 0.86],
+  [-1.16, 3.39, -1.52, 0.92],
+  [0.19, 3.51, -1.94, 1.02],
+  [1.27, 3.36, -1.18, 0.84],
+  // Fill down to the swing lashings.
+  [0.82, 3.29, 0.45, 0.8],
+  [1.94, 3.56, 0.58, 1.02],
+  [2.38, 3.32, -0.86, 0.89],
+  [2.83, 3.51, -1.44, 0.92],
+  [2.81, 3.48, 1.63, 1.02],
+  [3.22, 3.65, 0.91, 0.93],
+  [3.18, 3.35, -0.59, 0.74],
+  [0.37, 3.05, 0.71, 0.65],
+  [1.14, 3.94, 2.58, 0.91],
+  [-1.61, 3.31, 1.82, 0.67],
+  [-0.6, 3.88, 2.85, 0.92],
+  [0.08, 3.06, -0.52, 0.53],
+  [2.29, 3.18, -0.35, 0.51],
+  // Low clusters reaching around the front eaves.
+  [3.75, 3.91, 2.58, 0.96],
+  [3.56, 3.62, 3.37, 0.84],
+  [3.88, 3.81, 3.29, 0.83],
+  [3.62, 4.06, 2.64, 0.87],
+  [3.37, 3.47, 3.14, 0.89],
+  // Outer front rim.
+  [-3.12, 3.58, 3.45, 1.02],
+  [-1.46, 3.55, 4.49, 0.96],
+  [0.12, 3.72, 4.86, 1.08],
+  [1.69, 3.6, 4.3, 1.1],
+  [2.8, 3.81, 3.89, 0.91],
+  // Outer rear rim.
+  [-3.58, 3.6, -2.96, 0.92],
+  [-2.38, 3.53, -4.13, 0.97],
+  [-0.61, 3.64, -4.82, 1.05],
+  [1.26, 3.61, -4.56, 1.03],
+  [2.78, 3.7, -3.83, 1.04],
+  [3.65, 3.94, -2.86, 0.85],
+  // Shoulders above the front rim.
+  [-2.36, 4.55, 2.94, 0.98],
+  [-0.96, 4.73, 3.55, 0.94],
+  [0.52, 4.58, 3.89, 0.99],
+  [1.92, 4.51, 3.18, 1.1],
+  [2.94, 4.38, 2.37, 0.91],
+  // Rounded cap.
+  [-1.51, 5.19, 1.95, 1.01],
+  [0.16, 5.27, 2.52, 1.07],
+  [1.49, 5.2, 1.88, 0.98],
+  [-1.06, 5.74, 0.84, 0.87],
+  [0.56, 5.88, 0.91, 0.88],
+  [1.26, 5.67, -1.12, 0.85],
+  // Edge of the eaves.
+  [3.75, 3.34, 3.66, 0.79],
+  [3.64, 3.56, 3.45, 0.73],
+  // Western shoulder.
+  [-3.82, 4.48, 1.35, 1.04],
+  [-3.49, 4.5, -1.72, 1.04],
+  [-2.66, 5.05, -0.76, 1.1],
+  [-2.46, 5.13, 1.12, 0.93],
+  [-1.53, 5.69, -0.06, 0.86],
+  // Close the arc at the summit and soften the edge above the hall.
+  [-0.04, 6.06, 0.12, 0.79],
+  [-0.89, 5.81, -1.12, 0.84],
+  [0.67, 5.71, 1.48, 0.83],
+  [3.6, 3.63, 3.54, 0.67],
+  [3.68, 3.92, 3.02, 0.75],
+  // Round out the west rim above the pool and the northeast shoulder.
+  [-4.53, 3.47, -1.93, 0.99],
+  [-4.88, 3.49, -0.48, 1.01],
+  [-4.48, 3.62, 1.34, 1.05],
+  [-4.05, 4.13, -0.85, 0.95],
+  [-3.21, 4.91, -0.52, 0.84],
+  [3.33, 4.23, -2.91, 0.95],
+  [2.54, 4.57, -3.28, 0.97],
+  [1.36, 4.67, -3.65, 0.91],
+  [1.81, 5.15, -2.65, 0.88],
+  [3.54, 4.28, -0.73, 0.85],
+  [3.55, 4.16, 1.04, 0.82],
+  [2.48, 5.23, 1.4, 0.92],
+  [2.24, 5.61, 0.44, 0.87],
+  [1.13, 5.39, -2.18, 0.88],
+  [-2.48, 5.35, 0.09, 0.9],
+  [3.02, 3.6, -1.84, 0.94],
+  [3.21, 3.69, 0.12, 0.68],
+  [-2.05, 3.51, -3.63, 0.77],
+  [0.08, 5.79, 1.91, 0.79],
+  [-3.93, 4.77, 0.26, 0.76],
+  [-4.47, 3.38, 0.69, 0.78],
+  [3.57, 4.48, -2.01, 0.8],
+  // Stagger the rear fringe so the lower forks stay covered in oblique views.
+  [-0.29, 3.37, -4.35, 0.78],
+  [-1.27, 3.28, -3.71, 0.76],
+  [0.59, 3.32, -3.83, 0.73],
+  [-1.59, 4.66, -3.42, 0.77],
+];
+
+// A level fork above the western shelf carries both lashings. The ropes
+// rotate about the line between the knots, not the centre of the branch.
+const swingBranchY = 2.98;
+const tieDrop = 0.22;
+function swingBranch(b: ToonBuilder) {
+  const tree = sakuraTrees[0]!;
+  const x = cherrySwing.x - tree.x,
+    z = cherrySwing.z - tree.z;
+  const { halfSpan } = cherrySwing;
+  limb(
+    b,
+    [
+      [0.2, 1.54, -0.05, 0.26],
+      [0.89, 2.58, 0.19, 0.215],
+      [1.45, 2.88, -0.15, 0.18],
+      [x - halfSpan, swingBranchY, z, 0.15],
+      [x + halfSpan, swingBranchY, z, 0.12],
+      [3.19, 3.15, -0.05, 0.092],
+      [3.47, 3.38, 0.41, 0.059],
+      [3.22, 3.65, 0.91, 0.021],
+    ],
+    12,
+    true,
+  );
+  const y = branchHeight(swingBranchY, true);
+  for (const side of [-1, 1]) {
+    const anchor = x + side * halfSpan;
+    const radius = side < 0 ? 0.16 : 0.13;
+    for (const turn of [-1, 0, 1]) {
+      b.part(
+        new THREE.TorusGeometry(radius, 0.024, 7, 20),
+        'swingRope',
+        anchor + turn * 0.045,
+        y,
+        z,
+        { rotation: [0, Math.PI / 2, 0], outline: false },
+      );
+    }
+    b.ball(0.062, 'swingRope', anchor, y - tieDrop + 0.028, z, [1, 1.48, 1], {
+      outline: false,
+    });
+  }
+}
+
+export function createCherrySwing(shared: SharedUniforms, ramp: THREE.Texture) {
+  const { x, z, halfSpan, width, depth, seat, amplitude } = cherrySwing;
+  const pivot = sakuraTrees[0]!.y + branchHeight(swingBranchY, true) - tieDrop;
+  const length = pivot - seat;
+  const b = new ToonBuilder();
+  b.slab(width, depth, 0.07, -length, 'woodLight', 0, 0, 0.06);
+  b.slab(
+    width - 0.04,
+    depth - 0.02,
+    0.035,
+    -length - 0.065,
+    'woodDark',
+    0,
+    0,
+    0.05,
+    { outline: false },
+  );
+  for (const side of [-1, 1]) {
+    const at = halfSpan * side;
+    b.cylinder(
+      0.028,
+      0.028,
+      length + 0.11,
+      'swingRope',
+      at,
+      -(length + 0.11) / 2,
+      0,
+      10,
+      { outline: false },
+    );
+    for (const y of [-0.07, -length + 0.065]) {
+      b.cylinder(0.037, 0.037, 0.036, 'gold', at, y, 0, 10, { outline: false });
+    }
+    b.ball(0.052, 'swingRope', at, -length - 0.11, 0, [1, 0.87, 1], {
+      outline: false,
+    });
+  }
+  const root = b.build(shared, ramp);
+  root.name = 'cherry-swing';
+  root.position.set(x, pivot, z);
+  const frequency = Math.sqrt(9.81 / length);
+  return {
+    root,
+    update(time: number) {
+      root.rotation.x = amplitude * Math.sin(time * frequency);
+    },
+  };
 }

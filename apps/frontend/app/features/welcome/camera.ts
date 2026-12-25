@@ -4,35 +4,20 @@ export const welcomeFocus = new THREE.Vector3(0, 0.88, 1.5);
 /** From straight overhead down to a low view of the summit. */
 export const welcomeCameraLimits = {
   minDistance: 4,
-  maxDistance: 43,
+  maxDistance: (43 * 2) / 3,
   minPolarAngle: 0,
   maxPolarAngle: Math.PI * 0.72,
 };
 // OrbitControls clamps each sight line to maxDistance, preserving its angle.
 export const welcomeViews: Record<
   string,
-  [THREE.Vector3Tuple, THREE.Vector3Tuple]
+  [THREE.Vector3Tuple, THREE.Vector3Tuple, WelcomeFraming]
 > = {
-  '0': [
-    [9, -8, 71],
-    [5, -15.6, 4],
-  ], // panorama
-  '2': [
-    [6, -26, 58],
-    [7, -13.6, 0],
-  ], // valley
-  '3': [
-    [-20, 3, -49],
-    [0, -10, 0],
-  ], // north face
-  '4': [
-    [-54, -4, 39],
-    [-6, -14, 6],
-  ], // falls
-  '5': [
-    [-1, 46, 6],
-    [-1, -11, 3],
-  ], // overhead
+  '0': [[9, -8, 71], [5, -15.6, 4], 'panorama'], // panorama
+  '2': [[6, -26, 58], [7, -13.6, 0], 'panorama'], // valley
+  '3': [[-20, 3, -49], [0, -7.5, 0], 'panorama'], // north face
+  '4': [[-54, -4, 39], [-6, -14, 6], 'panorama'], // falls
+  '5': [[-1, 46, 6], [-1, 0, -2.5], 'inspection'], // overhead
 };
 
 const PAN_BOUNDS = 28;
@@ -103,17 +88,21 @@ export function panWelcomeCamera(
   return true;
 }
 
+export type WelcomeFraming = 'summit' | 'panorama' | 'inspection';
+
 export function fitWelcomeCamera(
   camera: THREE.PerspectiveCamera,
   aspect: number,
-  summit = true,
+  framing: WelcomeFraming = 'summit',
 ) {
   camera.aspect = aspect;
-  // Inspection views need the full cliff in frame at the 43-unit orbit limit.
+  const summit = framing === 'summit';
+  // Wide views keep the summit in frame even when looking across the valley.
+  const fov = summit ? 38 : framing === 'panorama' ? 88 : 60;
   camera.fov = THREE.MathUtils.radToDeg(
     2 *
       Math.atan(
-        Math.tan(THREE.MathUtils.degToRad(summit ? 38 : 60) / 2) *
+        Math.tan(THREE.MathUtils.degToRad(fov) / 2) *
           Math.max(1, (summit ? 1.25 : 1.17) / aspect),
       ),
   );
@@ -124,7 +113,7 @@ export function fitWelcomeCamera(
       aspect,
       1,
       -0.02 * aspect * Math.max(0, 1 - aspect),
-      0.088 - 0.048 * THREE.MathUtils.smoothstep(aspect, 1, 1.25),
+      THREE.MathUtils.clamp(0.36 - 0.315 * aspect, -0.033, 0.088),
       aspect,
       1,
     );
@@ -133,7 +122,11 @@ export function fitWelcomeCamera(
 
 export function createWelcomeCamera(aspect = 1) {
   const camera = new THREE.PerspectiveCamera(38, aspect, 0.1, 260);
-  camera.position.set(10.8, 9.4, 31.4).lerp(welcomeFocus, 0.12);
+  camera.position
+    .set(10.8, 9.4, 31.4)
+    .sub(welcomeFocus)
+    .setLength(welcomeCameraLimits.maxDistance)
+    .add(welcomeFocus);
   camera.lookAt(welcomeFocus);
   fitWelcomeCamera(camera, aspect);
   camera.updateMatrixWorld();

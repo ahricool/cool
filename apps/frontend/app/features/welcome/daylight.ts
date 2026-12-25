@@ -23,13 +23,8 @@ export function daylightAt(hour: number, wet = 0) {
   // Peaks at sunrise and sunset so dusk gets its own colours instead of grey midpoints.
   const dusk = Math.min(1, twilight * 3.2);
   const veil = wet * day;
-  // Progress across the sky: 0 at rising, 1 at setting, on to 2 below the
-  // horizon. The moon keeps half a day behind the sun.
-  const sunArc = ((normalizeHour(hour) - 6 + 24) % 24) / 12;
   return {
     day,
-    sunArc,
-    moonArc: (sunArc + 1) % 2,
     /** Rain clouds hide the sun and moon discs. */
     clearSky: 1 - wet,
     sunPosition: new THREE.Vector3(
