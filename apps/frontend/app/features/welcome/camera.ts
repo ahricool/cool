@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { valley } from './layout';
+import { hokora, valley } from './layout';
 export const welcomeFocus = new THREE.Vector3(0, 0.88, 1.5);
 /** From straight overhead down to a low view of the summit. */
 export const welcomeCameraLimits = {
-  minDistance: 4,
+  minDistance: 0.75,
   maxDistance: (43 * 2) / 3,
   minPolarAngle: 0,
   maxPolarAngle: Math.PI * 0.72,
@@ -18,9 +18,18 @@ export const welcomeViews: Record<
   '3': [[-20, 3, -49], [0, -7.5, 0], 'panorama'], // north face
   '4': [[-54, -4, 39], [-6, -14, 6], 'panorama'], // falls
   '5': [[-1, 46, 6], [-1, 0, -2.5], 'inspection'], // overhead
+  '6': [
+    [
+      hokora.x + 2.65 * Math.sin(hokora.yaw),
+      hokora.y + 0.55,
+      hokora.z + 2.65 * Math.cos(hokora.yaw),
+    ],
+    [hokora.x, hokora.y + 0.38, hokora.z],
+    'shrine',
+  ],
 };
 
-const PAN_BOUNDS = 28;
+const PAN_BOUNDS = 42;
 const panForward = new THREE.Vector3();
 const panRight = new THREE.Vector3();
 const panDelta = new THREE.Vector3();
@@ -39,9 +48,15 @@ export function panWelcomeCamera(
   verticalInput = 0,
 ): boolean {
   if (dt <= 0) return false;
+  // At arm's length a single step should only shift a small part of the view.
+  const distance = camera.position.distanceTo(target);
+  const speed = THREE.MathUtils.clamp(distance * 0.48, 0.36, 16);
   const dy =
-    THREE.MathUtils.clamp(target.y + verticalInput * dt * 9, valley.floor, 10) -
-    target.y;
+    THREE.MathUtils.clamp(
+      target.y + verticalInput * dt * Math.min(9, speed),
+      valley.floor,
+      10,
+    ) - target.y;
   target.y += dy;
   camera.position.y += dy;
   if (!forwardInput && !rightInput) return dy !== 0;
@@ -60,8 +75,6 @@ export function panWelcomeCamera(
   const length = Math.hypot(forwardInput, rightInput);
   const f = forwardInput / length;
   const r = rightInput / length;
-  const distance = camera.position.distanceTo(target);
-  const speed = THREE.MathUtils.clamp(distance * 0.48, 4.5, 16);
 
   panDelta
     .copy(panForward)
@@ -88,7 +101,7 @@ export function panWelcomeCamera(
   return true;
 }
 
-export type WelcomeFraming = 'summit' | 'panorama' | 'inspection';
+export type WelcomeFraming = 'summit' | 'panorama' | 'inspection' | 'shrine';
 
 export function fitWelcomeCamera(
   camera: THREE.PerspectiveCamera,
@@ -98,7 +111,7 @@ export function fitWelcomeCamera(
   camera.aspect = aspect;
   const summit = framing === 'summit';
   // Wide views keep the summit in frame even when looking across the valley.
-  const fov = summit ? 38 : framing === 'panorama' ? 88 : 60;
+  const fov = framing === 'panorama' ? 88 : framing === 'inspection' ? 60 : 38;
   camera.fov = THREE.MathUtils.radToDeg(
     2 *
       Math.atan(

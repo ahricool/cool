@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import {
+  bankStone,
+  plantPond,
+  pondGlsl,
+  type createPondReflections,
+} from './pond';
 import { brush, flower } from './groundcover';
 import { bankPoint, brook, spring } from './summit';
 import {
@@ -12,24 +18,60 @@ import {
 import { seeded, type SharedUniforms, type ToonBuilder } from './toon';
 import { noiseGlsl, waterColor, goldfishGlsl } from './water';
 
+// Arc length drives the brook. Once the water falls, compress the vertical
+// coordinate so the same streak of foam stretches and speeds up on its way down.
+const cascadeGlsl = /* glsl */ `
+  uniform float sourceY;
+  void flowSheet(inout vec4 colour, vec2 fromPool) {
+    float drop = max(0.,sourceY-waterPoint.y);
+    float falling = smoothstep(.0,.48,drop);
+    float travel = coord.y - drop + .5*(sqrt(1.+4.*drop)-1.);
+    float t = travel - flowTime*.82;
+    float u = coord.x;
+    float current = hazeNoise(vec2(2.5*u,t*1.2));
+    float weave = u + .074*(current-.5);
+    float broad = hazeNoise(vec2(weave*5.2,t*1.45));
+    float fine = hazeNoise(vec2(weave*17.,t*3.4+11.));
+    float strands = .65*broad + .35*fine;
+    float edge = smoothstep(.54,1.,abs(u));
+    float crest = smoothstep(.04,.26,length(fromPool)-1.)*(1.-falling);
+    float foam = smoothstep(.69,.88,strands+.05*edge);
+    float spray = 1.-smoothstep(.01,impact.w*3.2,waterPoint.y-impact.y);
+    float light = .065 + .16*strands + .39*foam + .08*edge + .12*crest;
+    vec3 blue = colour.rgb * vec3(.62,.85,1.09) * (.78+.34*current);
+    vec3 sheet = mix(blue, vec3(.79,.97,1.), min(.94,light+spray*.52));
+    vec3 stream = colour.rgb * poolTint(fromPool);
+    colour.rgb = mix(stream,sheet,smoothstep(.98,1.32,length(fromPool)));
+    // Thin, broken edges reveal the wall through the outer threads.
+    float density = 1.-smoothstep(.76,.99,abs(u)+.24*(fine-.5));
+    colour.a *= mix(1.,(.78+.21*strands)*density,falling);
+  }
+`;
+
 function surface(
   shared: SharedUniforms,
   ramp: THREE.Texture,
-  pond: boolean,
   basin: Pool | typeof spring,
   impact?: THREE.Vector4,
+  reflection?: ReturnType<typeof createPondReflections>,
 ) {
+  const pond = !!reflection;
   const fish = pond && basin !== plungePool;
   const material = new THREE.MeshToonMaterial({
     name: pond ? 'pool' : 'cascade',
     gradientMap: ramp,
     color: waterColor,
     side: THREE.DoubleSide,
+    transparent: !pond,
+    depthWrite: pond,
+    forceSinglePass: true,
   });
+  const mirror = reflection?.register(basin, material);
   material.customProgramCacheKey = () =>
     fish ? 'pool-with-fish' : material.name;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.flowTime = shared.time;
+    if (!pond) shader.uniforms.sourceY = { value: basin.y };
     shader.uniforms.impact = { value: impact ?? new THREE.Vector4(0, 0, 0, 0) };
     shader.uniforms.originPool = {
       value: new THREE.Vector4(
@@ -46,6 +88,15 @@ function surface(
        waterPoint=(modelMatrix*vec4(position,1.)).xyz;
        coord=${pond ? 'vec2(uv.x, 1.-uv.y)*2.-1.' : 'uv'};`,
       );
+    if (mirror) {
+      Object.assign(shader.uniforms, mirror);
+      shader.vertexShader =
+        'varying vec4 pondClip;\n' +
+        shader.vertexShader.replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\n pondClip = gl_Position;',
+        );
+    }
     shader.uniforms.blossomGlow = shared.blossom;
     shader.fragmentShader = `uniform float blossomGlow; uniform float flowTime;
       varying vec3 waterPoint;
@@ -59,6 +110,7 @@ function surface(
         return mix(vec3(1.22,1.12,.99),vec3(.53,.83,.93),depth)*(.93+.14*shimmer);
       }
       ${fish ? goldfishGlsl : ''}
+      ${pond ? pondGlsl : cascadeGlsl}
       ${shader.fragmentShader}`
       .replace(
         '#include <color_fragment>',
@@ -68,7 +120,10 @@ function surface(
           pond
             ? `
           // Use the same coordinates as the stream in the outlet overlap.
-          float mouth=smoothstep(.16,.38,fromPool.y)*(1.-smoothstep(.45,.7,abs(fromPool.x)));
+          // The spring's narrow off-centre brook starts near the bank.
+          float mouth = impact.w > 0.
+            ? ${fish ? 'smoothstep(.04,.39,fromPool.y)*(1.-smoothstep(.44,.72,abs(fromPool.x)))' : '0.'}
+            : smoothstep(.32,.7,fromPool.y)*(1.-smoothstep(.26,.52,abs(fromPool.x-.16)));
           diffuseColor.rgb*=poolTint(mix(coord,fromPool,mouth));
           ${
             fish
@@ -85,28 +140,18 @@ function surface(
             float churn=hazeNoise(delta*2.8-vec2(.24,.72)*flowTime);
             float d=length(delta*vec2(.78,1.12)) + .32*(churn-.5);
             float foam=1.-smoothstep(.32,1.23,d);
-            float wave=.5+.5*cos(d*7.4-flowTime*3.1);
-            float ring=smoothstep(.68,.98,wave)*(1.-smoothstep(.83,2.85,d));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.96,1.),foam*(.44+.48*churn)+.16*ring);
+            float froth=smoothstep(.63,.86,churn)*(1.-smoothstep(.7,2.3,d));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.96,1.),foam*(.44+.48*churn)+.14*froth);
           }
         `
-            : `
-          // Broad, low-contrast ripples travel continuously over both lips.
-          float t=coord.y-flowTime*.86;
-          float ripple=hazeNoise(vec2(coord.x*1.6,t*.88));
-          float edge=smoothstep(.48,1.,abs(coord.x));
-          vec3 current=mix(vec3(.78,.92,.96),vec3(1.07,1.04,1.),edge)*(.91+.18*ripple);
-          // Carry the pool's shallows across the outlet before turning over the lip.
-          diffuseColor.rgb*=mix(poolTint(fromPool),current,smoothstep(.99,1.17,length(fromPool)));
-          float splash=1.-smoothstep(.0,impact.w*1.48,waterPoint.y-impact.y);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.65,.94,1.),splash*(.44+.19*ripple));
-        `
+            : 'flowSheet(diffuseColor,fromPool);'
         }`,
       )
       .replace(
         '#include <opaque_fragment>',
         `
         outgoingLight+=vec3(.09,.39,.69)*blossomGlow*diffuseColor.rgb;
+        ${reflection ? 'outgoingLight = mix(stillWater(outgoingLight, waterPoint.xz - originPool.xy), outgoingLight, mouth);' : ''}
         #include <opaque_fragment>`,
       );
   };
@@ -117,11 +162,12 @@ export function createWaterfall(
   b: ToonBuilder,
   shared: SharedUniforms,
   ramp: THREE.Texture,
+  reflection: ReturnType<typeof createPondReflections>,
 ) {
   const root = new THREE.Group();
   root.name = 'waterfall';
   const random = seeded(725);
-  root.add(sourcePond(b, surface(shared, ramp, true, spring)));
+  root.add(sourcePond(b, surface(shared, ramp, spring, undefined, reflection)));
   for (const [i, p] of [middlePool, plungePool].entries()) {
     const { x, y, z } = p;
     const rows = cascades[i]!;
@@ -131,7 +177,7 @@ export function createWaterfall(
     root.add(
       new THREE.Mesh(
         streamGeometry(rows),
-        surface(shared, ramp, false, origin, impact),
+        surface(shared, ramp, origin, impact),
       ),
     );
     const disc = new THREE.CircleGeometry(1, 72).rotateX(-Math.PI / 2);
@@ -141,7 +187,11 @@ export function createWaterfall(
       const radius = poolRadius(p, a);
       position.setXYZ(j, radius * Math.cos(a), 0, radius * Math.sin(a));
     }
-    const pool = new THREE.Mesh(disc, surface(shared, ramp, true, p, impact));
+    const pool = new THREE.Mesh(
+      disc,
+      surface(shared, ramp, p, impact, reflection),
+    );
+    if (p === plungePool) plantPond(b);
     pool.name = i === 0 ? 'middle-pool' : 'plunge-pool';
     pool.position.set(x, y, z);
     root.add(pool);
@@ -208,19 +258,7 @@ function plantBank(
         pz = z + Math.sin(t) * radius;
       const s = j === 0 ? size : size * (0.3 + random() * 0.47);
       if (openWater(px, pz, s)) continue;
-      b.ball(
-        s,
-        moss && j === 0 ? 'moss' : random() < 0.46 ? 'stone' : 'stoneDark',
-        px,
-        y - 0.038,
-        pz,
-        [1.12 + random() * 0.38, 0.51 + random() * 0.27, 1],
-        {
-          outline: false,
-          rotation: [0, -t + Math.PI * 0.5 + random() * 0.52, 0],
-        },
-        0,
-      );
+      bankStone(b, px, y - 0.024, pz, s, t + Math.PI / 2, moss && j === 0);
       if (moss && j === 0) {
         brush(
           b,
@@ -269,25 +307,22 @@ function plantBank(
     const px = x + dx * radius,
       pz = z + dz * radius;
     if (openWater(px, pz, size)) continue;
-    b.ball(
-      size,
-      'stone',
+    bankStone(
+      b,
       px - dx * size * 0.26,
       y - 0.023,
       pz - dz * size * 0.26,
-      [1.28, 0.81, 1],
-      { outline: false, rotation: [0.08, -a + 1.26, 0.14] },
-      0,
+      size,
+      a + 1.57,
+      true,
     );
-    b.ball(
-      size * 0.69,
-      'moss',
-      px + size * (0.39 * dx - 0.74 * dz),
+    bankStone(
+      b,
+      px + size * (0.39 * dx - 0.87 * dz),
       y - 0.015,
-      pz + size * (0.39 * dz + 0.74 * dx),
-      [1, 0.69, 1.22],
-      { outline: false },
-      0,
+      pz + size * (0.39 * dz + 0.87 * dx),
+      size * 0.56,
+      a,
     );
   }
 
@@ -300,16 +335,7 @@ function plantBank(
       pz = z + Math.sin(a) * radius;
     if (openWater(px, pz, 0.12 * scale)) continue;
     const s = (0.065 + random() * 0.094) * scale;
-    b.ball(
-      s,
-      i % 3 === 0 ? 'stoneDark' : 'stone',
-      px,
-      y - 0.023,
-      pz,
-      [1.3, 0.64, 1],
-      { outline: false, rotation: [0, a, 0] },
-      0,
-    );
+    bankStone(b, px, y - 0.023, pz, s, a);
   }
 }
 
@@ -324,17 +350,19 @@ function sourcePond(b: ToonBuilder, material: THREE.Material) {
     const { x, z } = bankPoint(-angle);
     position.setXYZ(i + 1, x - spring.x, 0, z - spring.z);
     if (i === sections || (z > 3 && Math.abs(x + 8.02) < 0.68)) continue;
-    const r = 0.11 + random() ** 2 * 0.32;
-    const moss = Math.sin(angle * 5) > 0.45;
-    b.ball(
+    const patch = Math.sin(6 * angle + 0.7) + 0.62 * Math.cos(9 * angle);
+    if (patch < -0.35 && random() < 0.86) continue;
+    const r = 0.065 + random() ** 2 * (patch > 0.18 ? 0.34 : 0.16);
+    const moss = Math.sin(5 * angle) > 0.32;
+    const shift = (random() - 0.46) * r;
+    bankStone(
+      b,
+      x + shift * Math.cos(angle),
+      0.043,
+      z - shift * Math.sin(angle),
       r,
-      moss ? 'moss' : i % 3 ? 'stone' : 'stoneDark',
-      x,
-      0.038,
-      z,
-      [1.25, 0.65, 1],
-      { outline: false, rotation: [0, angle, 0] },
-      0,
+      -angle + 1.57,
+      moss,
     );
     if (moss && i % 3 === 0) {
       brush(

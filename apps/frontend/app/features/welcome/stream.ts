@@ -29,7 +29,7 @@ export function poolRadius(pool: Pool, a: number) {
   );
 }
 
-// Both edges of the water stay plumb after the short turn over the lip.
+// The two end rows anchor the sheet at the lip and the point of impact.
 function drop(
   x: number,
   y: number,
@@ -63,18 +63,33 @@ export const cascades: THREE.Vector4Tuple[][] = [
 ];
 
 export function streamGeometry(rows: THREE.Vector4Tuple[]) {
+  // Sample more closely where the water turns over the lip. The sheet
+  // draws together as it accelerates and fans out just above the pool.
+  const [x0, y0, z0, width] = rows.at(-2)!;
+  const height = y0 - rows.at(-1)![1];
+  const sections = Math.ceil(height * 3);
+  const path = rows.slice(0, -1);
+  for (let i = 1; i <= sections; i++) {
+    const t = (i / sections) ** 1.5;
+    const depth = height * t;
+    const bend = (1 - Math.exp(-depth * 4)) * (1 - t);
+    const spread = 1 - 0.14 * bend + 0.32 * t ** 3;
+    path.push([x0, y0 - depth, z0 + width * 0.45 * bend, width * spread]);
+  }
   const positions: number[] = [],
     uv: number[] = [],
     indices: number[] = [];
   let distance = 0;
-  rows.forEach(([x, y, z, w], i) => {
+  path.forEach(([x, y, z, w], i) => {
     if (i) {
-      const last = rows[i - 1]!;
+      const last = path[i - 1]!;
       distance += Math.hypot(x - last[0], y - last[1], z - last[2]);
     }
+    const fold = THREE.MathUtils.smoothstep(y0 - y, 0, 0.52);
     for (let j = 0; j <= 12; j++) {
       const side = j / 6 - 1;
-      positions.push(x + side * w, y, z + (1 - side * side) * w * 0.16);
+      const ridge = Math.sin(side * 8 + 0.24 * distance) * fold;
+      positions.push(x + side * w, y, z + (1 - side * side + ridge) * w * 0.16);
       uv.push(side, distance);
       const n = i * 13 + j;
       if (i && j) indices.push(n - 14, n - 1, n, n - 14, n, n - 13);

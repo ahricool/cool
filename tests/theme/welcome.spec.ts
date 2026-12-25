@@ -236,6 +236,14 @@ test('rendered garden rotates, zooms and falls back to the bare background after
   page,
 }) => {
   await themeFixture(page);
+  const shaderErrors: string[] = [];
+  page.on('console', (message) => {
+    if (
+      message.type() === 'error' &&
+      /shader|WebGLProgram/i.test(message.text())
+    )
+      shaderErrors.push(message.text());
+  });
   await page.goto('/');
   const supportsWebGL = await page.evaluate(() => {
     const probe = document.createElement('canvas').getContext('webgl2');
@@ -247,6 +255,17 @@ test('rendered garden rotates, zooms and falls back to the bare background after
   const world = page.locator('.welcome-world');
   const canvas = page.locator('.welcome-canvas canvas');
   await expect(world).toHaveAttribute('data-state', 'ready');
+  await page.keyboard.press('6');
+  const shrine = await canvas.screenshot();
+  // Both events land before the next frame, even on a fast device.
+  await page.evaluate(() => {
+    for (const type of ['keydown', 'keyup'])
+      window.dispatchEvent(new KeyboardEvent(type, { key: 'd', code: 'KeyD' }));
+  });
+  await expect
+    .poll(async () => (await canvas.screenshot()).equals(shrine))
+    .toBe(false);
+  await page.keyboard.press('1');
   const initial = await canvas.screenshot();
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error('The garden canvas has no layout bounds');
@@ -264,6 +283,7 @@ test('rendered garden rotates, zooms and falls back to the bare background after
   await expect
     .poll(async () => (await canvas.screenshot()).equals(rotated))
     .toBe(false);
+  expect(shaderErrors).toEqual([]);
   await canvas.evaluate((element) => {
     const context = (element as HTMLCanvasElement).getContext('webgl2');
     const extension = context?.getExtension('WEBGL_lose_context');
@@ -279,6 +299,7 @@ test('doll pull cord controls time and weather, supports keyboard and fits portr
   page,
 }) => {
   await themeFixture(page);
+  await page.clock.setFixedTime(new Date('2026-01-01T08:20:00Z'));
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
@@ -297,7 +318,7 @@ test('doll pull cord controls time and weather, supports keyboard and fits portr
   await expect(page.locator('.welcome-world a[href="/home"]')).toHaveCount(0);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(slider).toHaveAttribute('aria-valuetext', '10:30');
+  await expect(slider).toHaveAttribute('aria-valuetext', '08:00');
   await expect(page.locator('.scene-menu > .ema')).toHaveCount(3);
   await expect(page.locator('.scene-menu')).toHaveText('');
   await expect(page.getByRole('link', { name: '进入首页' })).toHaveAttribute(
@@ -388,14 +409,15 @@ test('the scene clock follows live changes to reduced motion', async ({
 }) => {
   await themeFixture(page);
   await page.clock.install();
+  await page.clock.setFixedTime(new Date('2026-01-01T08:55:00Z'));
   await page.goto('/');
   await sceneReady(page);
   await page.getByRole('button', { name: '展开或收起菜单' }).click();
   const slider = page.getByRole('slider', { name: '一天中的时间' });
-  await expect(slider).toHaveAttribute('aria-valuetext', '10:30');
+  await expect(slider).toHaveAttribute('aria-valuetext', '22:00');
 
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await expect(slider).not.toHaveAttribute('aria-valuetext', '10:30');
+  await expect(slider).not.toHaveAttribute('aria-valuetext', '22:00');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   // Manual adjustments still work while simulated time is paused.
   await slider.fill('14');

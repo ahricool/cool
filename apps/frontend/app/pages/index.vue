@@ -8,7 +8,7 @@ const trigger = ref<HTMLButtonElement>();
 const state = ref<'loading' | 'ready' | 'unavailable'>('loading');
 const { locale } = useCoolI18n();
 const english = computed(() => locale.value === 'en');
-const hour = ref(10.5);
+const hour = ref(0);
 // The menu opens on demand and only exists once the scene is ready.
 const menuOpen = ref(false);
 const timeValue = computed(() => {
@@ -27,8 +27,8 @@ function selectWeather(value: Weather) {
   weather.value = value;
   weatherUntil = performance.now() + WEATHER_MS;
 }
-// One in-scene day every ten real minutes; held still while the slider is dragged.
-const DAY_MS = 10 * 60 * 1000;
+// One in-scene day per real hour. Dragging the slider pauses the clock.
+const DAY_MS = 60 * 60 * 1000;
 const dragging = ref(false);
 function closeMenu(restoreFocus = false) {
   menuOpen.value = false;
@@ -81,6 +81,8 @@ onMounted(async () => {
   try {
     const { mountWelcomeWorld } = await import('~/features/welcome/world');
     if (cancelled || !host.value) return;
+    // Start at the same point in the hourly cycle after a reload.
+    hour.value = ((Date.now() % DAY_MS) / DAY_MS) * 24;
     world = mountWelcomeWorld(
       host.value,
       () => {
@@ -90,7 +92,6 @@ onMounted(async () => {
       controls.value,
       sampleHour,
     );
-    world.setHour(hour.value);
     state.value = 'ready';
     motion = matchMedia('(prefers-reduced-motion: reduce)');
     motion.addEventListener('change', syncClock);

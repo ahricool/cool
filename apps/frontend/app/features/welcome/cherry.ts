@@ -1,3 +1,4 @@
+import { gustAt } from './wind';
 import * as THREE from 'three';
 import { cherrySwing, sakuraTrees } from './layout';
 import { summitTrees } from './summit';
@@ -993,7 +994,8 @@ export function createCherrySwing(shared: SharedUniforms, ramp: THREE.Texture) {
   return {
     root,
     update(time: number) {
-      root.rotation.x = amplitude * Math.sin(time * frequency);
+      const gust = gustAt(time, root.position.x, root.position.z);
+      root.rotation.x = amplitude * Math.sin(time * frequency) - 0.057 * gust;
     },
   };
 }

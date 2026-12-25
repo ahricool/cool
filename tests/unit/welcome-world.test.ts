@@ -44,6 +44,7 @@ import {
 } from '../../apps/frontend/app/features/welcome/ledge';
 import { createGardenLife } from '../../apps/frontend/app/features/welcome/life';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
+import { createPondReflections } from '../../apps/frontend/app/features/welcome/pond';
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
 import { createCherrySwing } from '../../apps/frontend/app/features/welcome/cherry';
 import { createSky } from '../../apps/frontend/app/features/welcome/sky';
@@ -394,6 +395,88 @@ test('solar cycle is continuous across midnight and lights the night without day
   }
 });
 
+test('daylight separates morning, afternoon, dusk and clear starry nights', () => {
+  assert.ok(daylightAt(7).morning > 0.9);
+  assert.ok(daylightAt(14).afternoon > 0.9);
+  assert.equal(daylightAt(14, 1).afternoon, 0);
+  assert.equal(daylightAt(17).morning, 0);
+  const sky = createSky(createSharedUniforms(), false);
+  const dome = sky.root.children[0] as THREE.Mesh<
+    THREE.BufferGeometry,
+    THREE.ShaderMaterial
+  >;
+  const night = dome.material.uniforms.night!;
+  try {
+    sky.setDaylight(daylightAt(17));
+    assert.ok(dome.material.uniforms.evening!.value > 0);
+    sky.setDaylight(daylightAt(23));
+    assert.equal(night.value, 1);
+    assert.equal(dome.material.uniforms.evening!.value, 0);
+    sky.setDaylight(daylightAt(0, 1));
+    assert.equal(night.value, 0);
+    sky.setDaylight(daylightAt(1));
+    assert.equal(night.value, 1);
+    sky.setDaylight(daylightAt(11));
+    assert.equal(night.value, 0);
+  } finally {
+    sky.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
+    });
+  }
+});
+
+test('the shrine fox stays nearby, the seated statue glows at night and a gust carries extra petals', () => {
+  const ramp = createRamp();
+  const life = createGardenLife(createSharedUniforms(), ramp, false, {
+    grass: [],
+    fireflies: [],
+  });
+  const fox = life.root.getObjectByName('shrine-fox')!;
+  const statue = life.root.getObjectByName('fox-statue');
+  assert.ok(statue instanceof THREE.Group);
+  const stone = fills(statue)[0]!;
+  assert.ok(stone.material instanceof THREE.MeshToonMaterial);
+  const petals = life.root.getObjectByName(
+    'falling-petals',
+  ) as THREE.InstancedMesh;
+  try {
+    life.update(0);
+    const daylight = stone.material.emissiveIntensity;
+    assert.ok(daylight > 0);
+    statue.updateWorldMatrix(true, true);
+    const pose = statue.matrixWorld.clone();
+    const bounds = new THREE.Box3().setFromObject(statue, true);
+    assert.ok(
+      Math.abs(bounds.min.y - (hokora.y + 0.4225 * hokora.scale)) < 1e-5,
+    );
+    const calm = petals.count;
+    life.update(11);
+    assert.ok(petals.count > calm);
+    for (const t of [22, 30, 40, 57, 65, 80, 89]) {
+      life.update(t, 0);
+      assert.ok(fox.visible && fox.scale.x === 0.75);
+      assert.equal(fox.position.y, hokora.y);
+      statue.updateWorldMatrix(true, false);
+      assert.ok(statue.matrixWorld.equals(pose));
+      assert.ok(stone.material.emissiveIntensity > daylight);
+    }
+    life.update(30);
+    assert.equal(stone.material.emissiveIntensity, daylight);
+    assert.equal(petals.count, calm);
+  } finally {
+    life.root.traverse((o) => {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
+    });
+    ramp.dispose();
+  }
+});
+
 test('ema, shared cords and white cloth follow daylight without accumulating tint', () => {
   const scene = new THREE.Scene();
   const chain = new THREE.Group();
@@ -476,6 +559,37 @@ test('only three courtyard and two pool fireflies draw by day, with rain shelter
       });
       ramp.dispose();
     }
+  }
+});
+
+test('moon phases follow a 30-day real clock independently of the scene hour', () => {
+  const sky = createSky(createSharedUniforms(), true);
+  const dome = sky.root.children[0] as THREE.Mesh<
+    THREE.BufferGeometry,
+    THREE.ShaderMaterial
+  >;
+  const light = dome.material.uniforms.moonLight!.value as THREE.Vector2;
+  const day = 86_400_000;
+  try {
+    for (const hour of [0, 12, 23]) {
+      for (const [days, x, z] of [
+        [0, 0, -1],
+        [7.5, 1, 0],
+        [15, 0, 1],
+        [22.5, -1, 0],
+        [30, 0, -1],
+      ] as const) {
+        sky.setDaylight(daylightAt(hour), days * day);
+        assert.ok(light.distanceTo(new THREE.Vector2(x, z)) < 1e-6);
+      }
+    }
+  } finally {
+    sky.root.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        child.material.dispose();
+      }
+    });
   }
 });
 
@@ -662,6 +776,8 @@ test('two descending water ribbons meet their pools with continuous arc length',
     const pos = geometry.getAttribute('position'),
       uv = geometry.getAttribute('uv');
     assert.equal(pos.count, uv.count);
+    assert.ok(pos.count > rows.length * 13);
+    assert.ok(Math.abs(pos.getY(pos.count - 1) - y) < 1e-5);
     for (let j = 0; j < pos.count; j++) {
       assert.ok(
         [pos.getX(j), pos.getY(j), pos.getZ(j), uv.getY(j)].every(
@@ -886,6 +1002,89 @@ test('rounded cliff edges meet the flat faces and turf without gaps or flipped t
   }
 });
 
+test('the pond mirrors a shifted camera only while visible from above', () => {
+  const reflection = createPondReflections(false);
+  const garden = new THREE.Group();
+  const tree = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshToonMaterial(),
+  );
+  garden.add(tree);
+  reflection.includeGarden(garden);
+  const pools = [spring, middlePool, plungePool].map((basin) => {
+    const material = new THREE.MeshToonMaterial();
+    const uniforms = reflection.register(basin, material);
+    return { basin, material, uniforms };
+  });
+  const clipping: THREE.Plane[] = [];
+  const scene = new THREE.Scene();
+  const camera = createWelcomeCamera(16 / 9);
+  const { x, y, z } = plungePool;
+  const water = new THREE.Vector3(x, y, z);
+  const previous = new THREE.WebGLRenderTarget(1, 1);
+  let active: THREE.WebGLRenderTarget | null = previous;
+  let passes = 0;
+  const renderer = {
+    shadowMap: { enabled: true },
+    clippingPlanes: clipping,
+    getRenderTarget: () => active,
+    setRenderTarget(target: THREE.WebGLRenderTarget | null) {
+      active = target;
+    },
+    render(_scene: THREE.Scene, mirror: THREE.Camera) {
+      passes++;
+      assert.equal(renderer.shadowMap.enabled, false);
+      const pool = pools.find(
+        (p) => p.uniforms.pondMirror.value === active?.texture,
+      );
+      assert.ok(pool);
+      assert.equal(mirror.layers.test(tree.layers), pool.basin === spring);
+      const { x, y, z } = pool.basin;
+      assert.equal(renderer.clippingPlanes[0]!.constant, -y);
+      mirror.updateMatrixWorld();
+      const point = new THREE.Vector3(x + 1, y, z + 2);
+      const a = point.clone().project(camera);
+      const b = point.project(mirror);
+      assert.ok(Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y + b.y) < 1e-6);
+    },
+  } as unknown as THREE.WebGLRenderer;
+  try {
+    camera.position.set(0, 4, 30);
+    camera.lookAt(0, 4, 60);
+    reflection.render(renderer, scene, camera);
+    assert.equal(passes, 0);
+    camera.position.set(x - 4, y + 8, z + 11);
+    camera.lookAt(water);
+    reflection.render(renderer, scene, camera);
+    assert.equal(passes, 1);
+    assert.equal(active, previous);
+    assert.equal(renderer.clippingPlanes, clipping);
+    assert.equal(renderer.shadowMap.enabled, true);
+    camera.position.y = y - 1;
+    camera.lookAt(water);
+    reflection.render(renderer, scene, camera);
+    assert.equal(passes, 1);
+    assert.ok(pools.every((p) => !p.uniforms.mirrorEnabled.value));
+    fitWelcomeCamera(camera, 16 / 9, 'panorama');
+    camera.position.set(-14, 6, 39);
+    camera.lookAt(-10, -15, 10);
+    reflection.render(renderer, scene, camera);
+    assert.equal(passes, 4);
+    assert.ok(pools.every((p) => p.uniforms.mirrorEnabled.value));
+    // Only the canopy can reuse a recent frame while the camera is still.
+    reflection.render(renderer, scene, camera, 1);
+    reflection.render(renderer, scene, camera, 1.04);
+    assert.equal(passes, 9);
+    camera.position.x += 0.1;
+    reflection.render(renderer, scene, camera, 1.08);
+    assert.equal(passes, 12);
+  } finally {
+    release(garden);
+    for (const { material } of pools) material.dispose();
+    previous.dispose();
+  }
+});
+
 test('the summit stands above the valley with a waterfall and no trail lights', () => {
   const ramp = createRamp();
   const { root, peak } = createLandscape(createSharedUniforms(), ramp, true);
@@ -903,6 +1102,12 @@ test('the summit stands above the valley with a waterfall and no trail lights', 
     assert.ok(root.getObjectByName('waterfall'));
     const cliff = peak.getObjectByName('cliff');
     assert.ok(cliff instanceof THREE.Mesh);
+    assert.ok(cliff.layers.isEnabled(1));
+    assert.ok(root.getObjectByName('mountain-mist')?.layers.isEnabled(1));
+    assert.equal(
+      root.getObjectByName('plunge-pool')?.layers.isEnabled(1),
+      false,
+    );
     const faces = cliff.geometry.getAttribute('cliffFace');
     assert.equal(faces.itemSize, 4);
     assert.equal(faces.count, cliff.geometry.getAttribute('position').count);
@@ -1082,5 +1287,30 @@ test('WASD camera pan translates camera and orbit target along horizontal headin
 
   // Repeated movement stays clamped within the meadow bounds.
   for (let i = 0; i < 100; i++) panWelcomeCamera(camera, target, 1, 1, 0.1);
-  assert.ok(Math.abs(target.x) <= 28 && Math.abs(target.z) <= 28);
+  assert.ok(Math.abs(target.x) <= 42 && Math.abs(target.z) <= 42);
+  assert.ok(target.x > 28);
+});
+
+test('the shrine preset can zoom in on the stone fox and pan in small steps', () => {
+  const [eye, centre, framing] = welcomeViews['6']!;
+  const target = new THREE.Vector3(...centre);
+  const camera = createWelcomeCamera();
+  fitWelcomeCamera(camera, 16 / 9, framing);
+  camera.position
+    .set(...eye)
+    .sub(target)
+    .setLength(welcomeCameraLimits.minDistance)
+    .add(target);
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+  for (const y of [0.4225, 1.105]) {
+    const p = new THREE.Vector3(
+      hokora.x,
+      hokora.y + y * hokora.scale,
+      hokora.z,
+    ).project(camera);
+    assert.ok(Math.abs(p.x) < 0.1 && Math.abs(p.y) > 0.5 && Math.abs(p.y) < 1);
+  }
+  assert.ok(panWelcomeCamera(camera, target, 0, 1, 0.1));
+  assert.ok(target.x > hokora.x && target.x < hokora.x + 0.05);
 });

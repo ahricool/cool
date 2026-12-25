@@ -120,11 +120,12 @@ export function trailingIvy(
   z: number,
   facing: number,
   length: number,
+  y = 0,
 ) {
   const random = seeded(1 + Math.abs(Math.round(x * 21763 + z * 5923)));
   const frame = new THREE.Matrix4()
     .makeRotationY(facing)
-    .setPosition(x, 0.015, z);
+    .setPosition(x, y + 0.015, z);
   const phase = random() * 2 * Math.PI;
   function strand(root: Point, drop: number, drift: number, scale: number) {
     const count = Math.ceil(drop / 0.14);

@@ -1,7 +1,7 @@
 import { summitTrees, summitRocks, nearWater, onSummit } from './summit';
 import * as THREE from 'three';
 import { brush, flower } from './groundcover';
-import { cedar, mapleLeaf, pine } from './vegetation';
+import { bamboo, cedar, foldedLeaf, mapleLeaf, pine } from './vegetation';
 import { buildSummitCherries } from './cherry';
 import { buildRearGarden } from './rear-garden';
 import { buildCats } from './cats';
@@ -650,129 +650,6 @@ function broadleaf(
   }
 }
 
-// A folded blade with a raised midrib and a bowed tip. Both faces are
-// visible as the camera circles the tree.
-function foldedLeaf() {
-  const blade = new THREE.BufferGeometry();
-  blade.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute(
-      [0, 0, 0, 0.36, 0.06, 0.14, 0.4, 0.11, 0, 0.36, 0.06, -0.14, 1, -0.14, 0],
-      3,
-    ),
-  );
-  const faces = [0, 1, 2, 1, 4, 2, 0, 2, 3, 2, 4, 3];
-  blade.setIndex([...faces, ...faces.reverse()]);
-  return blade;
-}
-
-function bamboo(
-  b: ToonBuilder,
-  random: Random,
-  { x, z, scale, stems }: (typeof bambooGroves)[keyof typeof bambooGroves],
-) {
-  const frame = new THREE.Matrix4()
-    .makeScale(scale, scale, scale)
-    .setPosition(x, groundAt(x, z), z);
-  b.withTransform(frame, () => {
-    // Keep leaf variation independent of the rest of the courtyard planting.
-    const foliage = seeded(28771);
-    const blade = foldedLeaf();
-    const plain = { outline: false };
-    for (let i = 0; i < stems; i++) {
-      const angle = i * 2.4 + random() * 0.4;
-      const radius = (0.31 + random() * 0.15) * (i === 0 ? 0 : 1);
-      const height =
-        (i === 0 ? 4.18 : 2.5) + random() * (i === 0 ? 0.16 : 1.44);
-      const lean = (i === 0 ? 0.08 : 0.24) + random() * 0.3;
-      const width = 0.042 + random() * 0.018;
-      const phase = random() * Math.PI * 2;
-      const joints = Math.round(height / 0.49);
-      const axis = (t: number) => {
-        const reach = radius + lean * t * (0.55 + 0.45 * t);
-        return new THREE.Vector3(
-          Math.cos(angle) * reach,
-          height * t,
-          Math.sin(angle) * reach,
-        );
-      };
-      for (let j = 1; j <= joints; j++) {
-        const t = j / joints;
-        const p = axis(t);
-        const r = width * (1 - 0.55 * t);
-        b.beam(
-          axis((j - 1) / joints).toArray(),
-          p.toArray(),
-          r + (width * 0.55) / joints,
-          i % 3 ? 'leafLight' : 'leaf',
-          r,
-          plain,
-          8,
-        );
-        if (j < joints)
-          b.beam(
-            axis(t - 0.009).toArray(),
-            axis(t + 0.003).toArray(),
-            r * 1.21,
-            'leafDeep',
-            r * 1.3,
-            plain,
-            8,
-          );
-        if (t < 0.48) continue;
-
-        // Fork near the crown. Side sprays droop, the leading shoot points up.
-        const forks = t < 0.63 ? 1 : j === joints ? 3 : 2;
-        for (let fork = 0; fork < forks; fork++) {
-          const leading = j === joints && !fork;
-          const yaw = phase + j * 2.4 + fork * 2.58;
-          const span = leading
-            ? 0.09
-            : (0.26 + foliage() * 0.25) * (1.45 - 0.7 * t);
-          const tip = p
-            .clone()
-            .add(
-              new THREE.Vector3(
-                span * Math.cos(yaw),
-                leading ? 0.27 : 0.09 + foliage() * 0.21,
-                span * Math.sin(yaw),
-              ),
-            );
-          b.beam(
-            p.toArray(),
-            tip.toArray(),
-            0.018,
-            'leafDeep',
-            0.006,
-            plain,
-            5,
-          );
-          for (let k = -2; k <= 2; k++) {
-            const start = p.clone().lerp(tip, 1 - Math.abs(k) * 0.27);
-            const length = (0.39 + foliage() * 0.25) * (1.22 - t * 0.32);
-            const pitch =
-              (leading ? 1 : 0.26) -
-              0.26 * Math.abs(k) +
-              (foliage() - 0.5) * 0.51;
-            const leaf = blade
-              .clone()
-              .rotateX((foliage() - 0.5) * 1.58)
-              .rotateZ(pitch)
-              .rotateY(-yaw - k * 0.64);
-            const tone =
-              foliage() < t - 0.51 ? 'leafLight' : k % 2 ? 'leafDeep' : 'leaf';
-            b.part(leaf, tone, ...start.toArray(), {
-              outline: false,
-              scale: [length, length, length],
-            });
-          }
-        }
-      }
-    }
-    blade.dispose();
-  });
-}
-
 function shrub(
   b: ToonBuilder,
   random: Random,
@@ -1004,8 +881,9 @@ export function createWelcomeGarden(
   cedar(b, -1.75, terrace.top, -5.85, 0.9);
   maple(b, random, -5.55, 0, 0.85, 1.104);
   broadleaf(b, random, 2.15, terrace.top, -5.9, 0.85);
-  bamboo(b, seeded(51291), bambooGroves.temizuya);
-  bamboo(b, random, bambooGroves.rear);
+  const { temizuya, rear } = bambooGroves;
+  bamboo(b, seeded(51291), temizuya, groundAt(temizuya.x, temizuya.z));
+  bamboo(b, random, rear, groundAt(rear.x, rear.z));
   for (const [x, z, s, flowers] of [
     [-5.6, 2.35, 1, true],
     [-5.55, 4.05, 0.9, false],
