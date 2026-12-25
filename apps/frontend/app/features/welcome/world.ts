@@ -198,7 +198,7 @@ export function mountWelcomeWorld(
       .copy(state.skyColor)
       .multiplyScalar(0.05 + state.day * 0.13);
     sky.update(time, sampleHour?.() ?? hourNow, state.clearSky);
-    life.update(time);
+    life.update(time, state.day);
     daylight.flicker(time);
     const flame =
       0.9 + Math.sin(time * 6.1) * 0.06 + Math.sin(time * 10.3) * 0.04;
@@ -251,6 +251,12 @@ export function mountWelcomeWorld(
   }
   /** The world, then the menu overlay with a fresh depth buffer. */
   function present() {
+    landscape.reflection.render(
+      renderer,
+      scene,
+      camera,
+      reducedMotion.matches ? undefined : time,
+    );
     if (bloomStrength > 0.01 && !degraded) {
       const pass = bloomComposer();
       bloom!.strength = bloomStrength * 0.85;
@@ -264,6 +270,8 @@ export function mountWelcomeWorld(
   }
   let menuReady = false;
   const pressedKeys = new Set<string>();
+  // Keep taps that started and ended between two rendered frames.
+  const tappedKeys = new Set<string>();
   // Fixed inspection views keep the same free orbit and pan controls.
   let framing: WelcomeFraming = 'summit';
   function keyForEvent(event: KeyboardEvent) {
@@ -307,6 +315,7 @@ export function mountWelcomeWorld(
       requestRender();
       return;
     }
+    if (!pressedKeys.has(key)) tappedKeys.add(key);
     pressedKeys.add(key);
     requestRender();
   }
@@ -314,8 +323,12 @@ export function mountWelcomeWorld(
     const key = keyForEvent(event);
     if (key) pressedKeys.delete(key);
   }
+  function held(key: string) {
+    return pressedKeys.has(key) || tappedKeys.has(key);
+  }
   function clearKeys() {
     pressedKeys.clear();
+    tappedKeys.clear();
   }
   function draw(now = 0) {
     frame = 0;
@@ -331,22 +344,21 @@ export function mountWelcomeWorld(
     const rawDt = last > 0 ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
     const dt = reducedMotion.matches ? 0 : rawDt;
     last = now;
-    if (pressedKeys.size > 0) {
-      const forwardInput =
-        (pressedKeys.has('w') ? 1 : 0) - (pressedKeys.has('s') ? 1 : 0);
-      const rightInput =
-        (pressedKeys.has('d') ? 1 : 0) - (pressedKeys.has('a') ? 1 : 0);
+    if (pressedKeys.size || tappedKeys.size) {
+      const forwardInput = (held('w') ? 1 : 0) - (held('s') ? 1 : 0);
+      const rightInput = (held('d') ? 1 : 0) - (held('a') ? 1 : 0);
       if (
         panWelcomeCamera(
           camera,
           controls.target,
           forwardInput,
           rightInput,
-          rawDt,
-          Number(pressedKeys.has('e')) - Number(pressedKeys.has('q')),
+          pressedKeys.size ? rawDt : 1 / 30,
+          Number(held('e')) - Number(held('q')),
         )
       )
         controls.update();
+      tappedKeys.clear();
     }
     if (camera.position.y < valley.bottom + 1) {
       camera.position.y = valley.bottom + 1;
@@ -393,7 +405,7 @@ export function mountWelcomeWorld(
     requestRender();
   }
   function visibility() {
-    if (document.hidden) pressedKeys.clear();
+    if (document.hidden) clearKeys();
     cancelAnimationFrame(frame);
     frame = 0;
     last = performance.now();
@@ -485,6 +497,10 @@ export function mountWelcomeWorld(
       rain.root,
       snow.flakes,
     );
+    landscape.reflection.include(sky.root);
+    landscape.reflection.includeGarden(garden);
+    for (const child of scene.children)
+      if (child instanceof THREE.Light) landscape.reflection.include(child);
     if (menuControls) menu = createMenuOverlay(host, menuControls, ramp);
     scene.traverse((object) => {
       if (
@@ -497,7 +513,7 @@ export function mountWelcomeWorld(
     host.appendChild(renderer.domElement);
     renderer.domElement.setAttribute('aria-hidden', 'true');
     controls.update();
-    setHour(10.5);
+    setHour(sampleHour?.() ?? hourNow);
     animate(0);
     resize();
     present();

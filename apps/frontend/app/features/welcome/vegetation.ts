@@ -81,29 +81,38 @@ export function pine(
   y: number,
   z: number,
   s: number,
+  outward?: number,
 ) {
   const random = seeded(1 + Math.abs(Math.round(x * 39217 + z * 7817)));
   const shoot = pineShoot();
+  // Lean across the lip. The upper fork curves back towards the light.
   const frame = new THREE.Matrix4()
-    .makeRotationY(random() * Math.PI * 2)
+    .makeRotationY(
+      outward === undefined ? random() * Math.PI * 2 : outward - Math.PI / 2,
+    )
     .scale(new THREE.Vector3(s, s, s))
     .setPosition(x, y, z);
   b.withTransform(frame, () => {
-    const bend: THREE.Vector3Tuple = [0.35, 0.8, -0.1];
-    const top: THREE.Vector3Tuple = [0.05, 1.65, 0];
+    const leaning = outward !== undefined;
+    const bend: THREE.Vector3Tuple = leaning
+      ? [0.83, 0.53, -0.1]
+      : [0.35, 0.8, -0.1];
+    const top: THREE.Vector3Tuple = leaning ? [1.02, 1.37, 0] : [0.05, 1.65, 0];
     b.beam([0, -0.05, 0], bend, 0.16, 'bark', 0.12, {}, 8);
     b.beam(bend, top, 0.12, 'bark', 0.08, {}, 8);
     // Long horizontal limbs, a shorter back branch and a raised leader.
-    for (const [px, py, pz, r] of [
+    for (const [localX, localY, pz, r] of [
       [0.05, 1.99, 0, 0.62],
       [0.75, 1.31, -0.15, 0.55],
       [-0.55, 1.53, 0.2, 0.5],
       [0.2, 1.05, 0.55, 0.42],
       [-0.19, 1.34, -0.62, 0.37],
     ] as const) {
+      const px = localX + (leaning ? 0.97 : 0);
+      const py = localY - (leaning ? 0.28 : 0);
       const joint = new THREE.Vector3(px, py - 0.12, pz);
       b.beam(
-        py > 1.6 ? top : bend,
+        localY > 1.6 ? top : bend,
         joint.toArray(),
         0.063,
         'bark',
@@ -260,4 +269,133 @@ export function forestTree(
       },
     );
   }
+}
+
+// A folded blade with a raised midrib and a bowed tip. Both faces are
+// visible as the camera circles the tree.
+export function foldedLeaf() {
+  const blade = new THREE.BufferGeometry();
+  blade.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [0, 0, 0, 0.36, 0.06, 0.14, 0.4, 0.11, 0, 0.36, 0.06, -0.14, 1, -0.14, 0],
+      3,
+    ),
+  );
+  const faces = [0, 1, 2, 1, 4, 2, 0, 2, 3, 2, 4, 3];
+  blade.setIndex([...faces, ...faces.reverse()]);
+  return blade;
+}
+
+export function bamboo(
+  b: ToonBuilder,
+  random: () => number,
+  {
+    x,
+    z,
+    scale,
+    stems,
+  }: { x: number; z: number; scale: number; stems: number },
+  y: number,
+) {
+  const frame = new THREE.Matrix4()
+    .makeScale(scale, scale, scale)
+    .setPosition(x, y, z);
+  b.withTransform(frame, () => {
+    // Keep leaf variation independent of the rest of the courtyard planting.
+    const foliage = seeded(28771);
+    const blade = foldedLeaf();
+    const plain = { outline: false };
+    for (let i = 0; i < stems; i++) {
+      const angle = i * 2.4 + random() * 0.4;
+      const radius = (0.31 + random() * 0.15) * (i === 0 ? 0 : 1);
+      const height =
+        (i === 0 ? 4.18 : 2.5) + random() * (i === 0 ? 0.16 : 1.44);
+      const lean = (i === 0 ? 0.08 : 0.24) + random() * 0.3;
+      const width = 0.042 + random() * 0.018;
+      const phase = random() * Math.PI * 2;
+      const joints = Math.round(height / 0.49);
+      const axis = (t: number) => {
+        const reach = radius + lean * t * (0.55 + 0.45 * t);
+        return new THREE.Vector3(
+          Math.cos(angle) * reach,
+          height * t,
+          Math.sin(angle) * reach,
+        );
+      };
+      for (let j = 1; j <= joints; j++) {
+        const t = j / joints;
+        const p = axis(t);
+        const r = width * (1 - 0.55 * t);
+        b.beam(
+          axis((j - 1) / joints).toArray(),
+          p.toArray(),
+          r + (width * 0.55) / joints,
+          i % 3 ? 'leafLight' : 'leaf',
+          r,
+          plain,
+          8,
+        );
+        if (j < joints)
+          b.beam(
+            axis(t - 0.009).toArray(),
+            axis(t + 0.003).toArray(),
+            r * 1.21,
+            'leafDeep',
+            r * 1.3,
+            plain,
+            8,
+          );
+        if (t < 0.48) continue;
+
+        // Fork near the crown. Side sprays droop, the leading shoot points up.
+        const forks = t < 0.63 ? 1 : j === joints ? 3 : 2;
+        for (let fork = 0; fork < forks; fork++) {
+          const leading = j === joints && !fork;
+          const yaw = phase + j * 2.4 + fork * 2.58;
+          const span = leading
+            ? 0.09
+            : (0.26 + foliage() * 0.25) * (1.45 - 0.7 * t);
+          const tip = p
+            .clone()
+            .add(
+              new THREE.Vector3(
+                span * Math.cos(yaw),
+                leading ? 0.27 : 0.09 + foliage() * 0.21,
+                span * Math.sin(yaw),
+              ),
+            );
+          b.beam(
+            p.toArray(),
+            tip.toArray(),
+            0.018,
+            'leafDeep',
+            0.006,
+            plain,
+            5,
+          );
+          for (let k = -2; k <= 2; k++) {
+            const start = p.clone().lerp(tip, 1 - Math.abs(k) * 0.27);
+            const length = (0.39 + foliage() * 0.25) * (1.22 - t * 0.32);
+            const pitch =
+              (leading ? 1 : 0.26) -
+              0.26 * Math.abs(k) +
+              (foliage() - 0.5) * 0.51;
+            const leaf = blade
+              .clone()
+              .rotateX((foliage() - 0.5) * 1.58)
+              .rotateZ(pitch)
+              .rotateY(-yaw - k * 0.64);
+            const tone =
+              foliage() < t - 0.51 ? 'leafLight' : k % 2 ? 'leafDeep' : 'leaf';
+            b.part(leaf, tone, ...start.toArray(), {
+              outline: false,
+              scale: [length, length, length],
+            });
+          }
+        }
+      }
+    }
+    blade.dispose();
+  });
 }

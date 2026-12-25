@@ -1,12 +1,13 @@
 import * as THREE from 'three';
-import { dressLedge, type LedgeLife } from './ledge';
+import { dressLedge, scatterRubble, type LedgeLife } from './ledge';
 import { addRock } from './rock';
 import { valley } from './layout';
 import { middlePool, plungePool, poolRadius } from './stream';
 import { seeded, type ToonBuilder, type Tone } from './toon';
 import { brush, flower, trailingIvy } from './groundcover';
-import { forestTree, pine } from './vegetation';
+import { bamboo, forestTree, pine } from './vegetation';
 import { buildLedgeCherry } from './cherry';
+import { buildShimenawa } from './shimenawa';
 import { buildHokora } from './structures';
 import { rim, nearWater } from './summit';
 
@@ -125,8 +126,7 @@ function rockBeds(b: ToonBuilder, life: LedgeLife) {
   // X Y Z, half span, depth, drop, facing, rise along the ledge, planting.
   // Same planting codes as peaks(), plus turf for open grassy shelves.
   const beds = [
-    // South face. A short lip below the pine widens into a sloping ridge.
-    [0.51, -8.8, 8.44, 3.2, 1.84, 5.6, 0.08, 0.32, 0],
+    // South face. The pine ledge widens into a sloping ridge.
     [3.93, -12.04, 10.54, 3.56, 2.26, 4.85, 0.28, -0.25, 2],
     [4.21, -14.87, 11.39, 4.07, 2.72, 5.7, 0.31, -0.43, 'turf'],
     [5.25, -17.55, 12.01, 3.61, 2.54, 3.85, 0.24, -0.59, 0],
@@ -200,13 +200,31 @@ function rockBeds(b: ToonBuilder, life: LedgeLife) {
       random() < 0.51 ? 'strata' : 'granite',
     );
     dressLedge(b, life, cap, facing, tree === 0);
+    const outer = cap.reduce((a, b) =>
+      (a.x - b.x) * s + (a.z - b.z) * c > 0 ? a : b,
+    );
+    if (tree === 'turf' || tree === 1) {
+      const vine = seeded(Math.round((x + 21) * 119));
+      for (const side of [-1, 0, 1]) {
+        const along = side * (0.19 + vine() * 0.15);
+        trailingIvy(
+          b,
+          outer.x + c * along,
+          outer.z - s * along,
+          facing,
+          1.2 + vine() * 2.3,
+          outer.y,
+        );
+      }
+      brush(b, outer.x, outer.y - 0.05, outer.z, 0.46, 'green', true);
+    }
     if (tree && tree !== 'turf') {
-      const outer = cap.reduce((a, b) =>
-        (a.x - b.x) * s + (a.z - b.z) * c > 0 ? a : b,
-      );
       const shrub = new THREE.Vector3(x, y, z).lerp(outer, 0.62);
       thicket(b, random, shrub.x, shrub.y, shrub.z, 1.03, facing);
-      if (tree === 2) pine(b, x, y - 0.07, z, 1.18);
+      if (tree === 2) {
+        const root = new THREE.Vector3(x, y, z).lerp(outer, 0.74);
+        pine(b, root.x, root.y - 0.09, root.z, 1.18, facing);
+      }
       if (typeof tree === 'string')
         buildLedgeCherry(b, random, x, y - 0.06, z, 0.88, tree);
     }
@@ -275,6 +293,27 @@ function buttress(b: ToonBuilder) {
     z + (pz - z) * 0.72 - 0.81,
   ]);
   skin(b, edge, root, 'crag');
+  // Stagger the broken rock under each bank, leaving the spillway open.
+  for (const [dx, dy, dz, width, depth, facing, rise] of [
+    [-1.21, -0.8, 0.49, 1.38, 1.77, -0.35, 0.16],
+    [1.18, -1.07, 0.64, 1.62, 1.47, 0.18, -0.22],
+    [-2.19, -3.28, -0.65, 1.65, 1.44, -1.06, 0.38],
+  ] as const) {
+    addRock(
+      b,
+      {
+        crown: [x + dx, y + dy, z + dz],
+        foot: [x + dx * 0.54, y + dy - 9.2, z + dz - 2.08],
+        width,
+        depth,
+        facing,
+        tilt: [rise, -0.25],
+        grass: false,
+        bedded: true,
+      },
+      'strata',
+    );
+  }
   addRock(
     b,
     {
@@ -305,6 +344,12 @@ function buttress(b: ToonBuilder) {
 
 // Small planting pockets frame the open porch and leave its approach clear.
 function dressShrineGarden(b: ToonBuilder, y: number) {
+  bamboo(
+    b,
+    seeded(5327),
+    { x: 20.78, z: -5.22, scale: 0.53, stems: 5 },
+    y - 0.025,
+  );
   const random = seeded(4822);
   const plain = { still: true, outline: false };
   for (const [x, z, size] of [
@@ -338,7 +383,7 @@ function dressShrineGarden(b: ToonBuilder, y: number) {
     [22.87, -3.62, 0.34, 'green'],
     [23.28, -3.15, 0.26, 'violet'],
     [22.04, -2.66, 0.23, 'green'],
-    [21.53, -3.27, 0.28, 'turquoise'],
+    [21.87, -3.88, 0.22, 'turquoise'],
     [20.4, -2.92, 0.16, 'green'],
     [20.15, -3.89, 0.13, 'green'],
   ] as const)
@@ -348,7 +393,7 @@ function dressShrineGarden(b: ToonBuilder, y: number) {
     [20.18, -4.25, 'azalea'],
     [20.44, -4.66, 'white'],
     [21.66, -4.23, 'azalea'],
-    [21.27, -3.38, 'white'],
+    [21.13, -3.46, 'white'],
     [21.78, -2.64, 'azalea'],
     [22.32, -3.93, 'white'],
     [20.64, -2.78, 'mapleGold'],
@@ -398,10 +443,9 @@ function peaks(b: ToonBuilder, life: LedgeLife) {
   // shelves keep the lower flank slender and the cascade unobstructed.
   const main = [
     [-4.48, -3.02, 7.18, 1.39, 1.66, -0.4, 1.84, 1],
-    [-2.25, -5.71, 8.52, 0.94, 1.55, -0.65, 1.14, 0],
     [0.8, -4.03, 7.61, 2.21, 1.74, 0.44, 1.42, 2],
     [4.4, -6.54, 6.7, 2.17, 1.57, 0.83, 1.38, 'violet'],
-    [7.67, -1.85, 4.94, 1.68, 1.26, 1.58, 0.92, 0],
+    [6.94, -7.74, 4.34, 2.25, 1.57, 2.31, 1.52, 0],
     [9.47, -6.74, 0.8, 1.52, 1.86, 1.58, 0.94, 2],
     [7.06, -2.26, -3.55, 1.53, 1.88, 1.16, -0.48, 1],
     [6.3, -5.2, -6.34, 1.78, 2.15, 0.9, -0.96, 0],
@@ -421,8 +465,8 @@ function peaks(b: ToonBuilder, life: LedgeLife) {
   ] as const;
   const companion = [
     [21.72, -2.95, -4.2, 2.51, 2.15, -2.15, 0.12, 'shrine'],
-    [19.59, -6.26, -3.61, 0.97, 1.37, -2.27, 1.64, 0],
-    [23.74, -9.5, -3.03, 1.48, 1.56, 2.17, 1.24, 0],
+    [20.06, -9.78, -3.61, 1.72, 1.54, -2.74, 1.64, 0],
+    [23.22, -11.12, -3.03, 1.86, 1.56, 2.69, 1.24, 0],
     [18.76, -15.67, -2.02, 1.94, 2, -1.47, 1.72, 2],
     [24.17, -16.53, -0.83, 1.81, 2.26, 1.46, 1.92, 1],
     [23.24, -13.84, -6.02, 1.87, 2.49, 1.26, -2.1, 'violet'],
@@ -584,6 +628,35 @@ export function meadowHeight(x: number, z: number) {
   );
 }
 function foothills(b: ToonBuilder) {
+  // Talus gathers below the steep faces and in the saddle between peaks.
+  const chips = seeded(8016);
+  for (const [x, z, size] of [
+    [-5.6, 15.4, 0.61],
+    [0.7, 19.1, 0.83],
+    [6.1, 17.9, 0.58],
+    [11.5, 16.4, 0.87],
+    [15.6, 10.1, 0.72],
+    [15.8, 4.2, 0.69],
+    [15.3, -4.7, 0.55],
+    [13.8, -12.6, 0.84],
+    [5.1, -16.6, 0.65],
+    [-4.7, -16.1, 0.92],
+    [-12.9, -13.6, 0.75],
+    [-17.2, -7.4, 0.73],
+    [-18.8, 2.1, 0.66],
+    [20.6, 8.2, 0.75],
+    [25.6, 6.1, 0.84],
+    [30.5, 2.7, 0.76],
+    [29.1, -8.7, 0.62],
+    [20.3, -13.8, 0.85],
+  ] as const) {
+    scatterRubble(b, chips, size, (distance) => {
+      const angle = chips() * Math.PI * 2;
+      const px = x + Math.cos(angle) * distance;
+      const pz = z + Math.sin(angle) * distance;
+      return new THREE.Vector3(px, meadowHeight(px, pz), pz);
+    });
+  }
   let random = seeded(515);
   // Leave room for the crowns between the foot of the cliff and the pool.
   for (let i = 0; i < 82; i++) {
@@ -614,9 +687,10 @@ export function buildMountain(b: ToonBuilder) {
   peaks(b, ledges);
   rockBeds(b, ledges);
   buttress(b);
+  buildShimenawa(b);
   const random = seeded(720);
   const rimBrush = seeded(724);
-  // Shrubs break the lip of the plateau. Exposed stone follows the contour.
+  // Keep the cliff continuous beneath the rim shrubs and trailing vines.
   for (let i = 0; i < rim.length; i++) {
     const [x, z] = rim[i]!,
       [nx, nz] = rim[(i + 1) % rim.length]!;
@@ -628,21 +702,6 @@ export function buildMountain(b: ToonBuilder) {
         pz = z + (nz - z) * f;
       if (nearWater(px, pz, 0.35)) continue;
       const r = 0.14 + random() * 0.29;
-      if (j === 0 && !nearWater(px, pz, 1.2)) {
-        addRock(
-          b,
-          {
-            crown: [px, -0.47, pz],
-            foot: [px * 0.93, -2.1 - 7 * r, pz * 0.93],
-            width: 0.21 + r * 1.47,
-            depth: 0.17 + r,
-            facing: Math.atan2(px, pz),
-            tilt: [0.23 * Math.sin(i * 3.1), -0.13],
-            grass: false,
-          },
-          i % 2 ? 'granite' : 'crag',
-        );
-      }
       if (j === 0 && patch && !nearWater(px, pz, 0.78))
         thicket(
           b,

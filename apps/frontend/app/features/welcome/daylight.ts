@@ -15,7 +15,8 @@ const overcast = color(0x9aa6b8);
  * no cast shadows.
  */
 export function daylightAt(hour: number, wet = 0) {
-  const angle = ((normalizeHour(hour) - 6) / 24) * Math.PI * 2;
+  const h = normalizeHour(hour);
+  const angle = ((h - 6) / 24) * Math.PI * 2;
   const altitude = Math.sin(angle);
   const day = THREE.MathUtils.smoothstep(altitude, -0.12, 0.3);
   const noon = THREE.MathUtils.smoothstep(altitude, 0.05, 0.75);
@@ -23,8 +24,16 @@ export function daylightAt(hour: number, wet = 0) {
   // Peaks at sunrise and sunset so dusk gets its own colours instead of grey midpoints.
   const dusk = Math.min(1, twilight * 3.2);
   const veil = wet * day;
+  const smooth = THREE.MathUtils.smoothstep;
+  const morning = (h < 12 ? dusk : 0) * (1 - wet);
+  const evening = (h >= 12 ? dusk : 0) * (1 - wet);
+  const afternoon =
+    smooth(h, 11.7, 13.2) * (1 - smooth(h, 16.1, 17.5)) * (1 - wet);
   return {
     day,
+    morning,
+    afternoon,
+    evening,
     /** Rain clouds hide the sun and moon discs. */
     clearSky: 1 - wet,
     sunPosition: new THREE.Vector3(
@@ -32,13 +41,16 @@ export function daylightAt(hour: number, wet = 0) {
       Math.max(0.5, altitude * 15),
       7,
     ),
-    sunColor: color(0xffa463).lerp(color(0xfff3de), noon),
+    sunColor: color(0xffa463)
+      .lerp(color(0xfff3de), noon)
+      .lerp(color(0xffdf9a), morning * 0.76),
     sunIntensity: day * (1.15 + noon * 0.5) * (1 - wet * 0.65),
     /** Cast shadows fade out as the clouds close in. */
     shadowStrength: 1 - wet,
     skyColor: color(0x7086cf)
       .lerp(color(0xc3d3ff), day)
       .lerp(color(0xf2b9cf), dusk * 0.8)
+      .lerp(color(0xffe5bc), morning * 0.73)
       .lerp(overcast, veil * 0.3),
     groundColor: color(0x403c6a).lerp(color(0xd9c4b3), day),
     ambientIntensity: 1.15 + day * 0.4,
@@ -52,10 +64,13 @@ export function daylightAt(hour: number, wet = 0) {
     skyHorizon: color(0x2b3c78)
       .lerp(color(0x91e2fa), day)
       .lerp(color(0xffa58c), dusk)
+      .lerp(color(0xffde9d), morning * 0.86)
+      .lerp(color(0xff907e), evening * 0.62)
       .lerp(color(0xc9d0da), veil * 0.5),
     skyMist: color(0x3a3a72)
       .lerp(color(0xbbe7f4), day)
       .lerp(color(0xff9fb0), dusk * 0.85)
+      .lerp(color(0xffe8cb), morning * 0.85)
       .lerp(color(0xc8c6d2), veil * 0.6),
     /** Faint self-light on blossoms once the sun is down. */
     blossomGlow: (1 - day) * 0.24,

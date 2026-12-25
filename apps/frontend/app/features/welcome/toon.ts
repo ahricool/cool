@@ -1,3 +1,4 @@
+import { windGlsl } from './wind';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -172,7 +173,11 @@ export function createRamp() {
 
 // Wind displaces foliage in world space; outlines repeat it so hulls stay attached.
 const swayGlsl = /* glsl */ `
-  float swayAmount = smoothstep(0.9, 4.2, swayed.y) * 0.05;
+  float wind = breeze(swayed.xz);
+  float canopy = smoothstep(.9,4.2,swayed.y);
+  float swayAmount = canopy * .036;
+  swayed.xz += wind * canopy * vec2(.084,.098);
+  swayed.y += wind * canopy * .034;
   swayed.x += sin(time * 1.25 + swayed.x * 0.7 + swayed.z * 0.45) * swayAmount;
   swayed.z += cos(time * 1.05 + swayed.x * 0.4) * swayAmount * 0.6;
 `;
@@ -217,6 +222,9 @@ const dangleGlsl = /* glsl */ `
   } else {
     float swing = sin(time * (1.2 + fract(dangle.w * 7.31) * 0.8) + dangle.w) * 0.11;
     float twist = cos(time * 0.85 + dangle.w * 1.7) * 0.07;
+    float wind = breeze(dangle.xz);
+    swing += wind*.21;
+    twist -= wind*.28;
     hang.xy = mat2(cos(swing), sin(swing), -sin(swing), cos(swing)) * hang.xy;
     hang.yz = mat2(cos(twist), sin(twist), -sin(twist), cos(twist)) * hang.yz;
     swayed = dangle.xyz + hang;
@@ -256,7 +264,7 @@ function toonMaterial(
         totalEmissiveRadiance += diffuseColor.rgb * blossomGlow;`,
         );
     shader.vertexShader =
-      `uniform float time;\nattribute vec4 dangle;\n${shader.vertexShader}`.replace(
+      `uniform float time;\n${windGlsl}\nattribute vec4 dangle;\n${shader.vertexShader}`.replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec3 swayed = transformed;${motionGlsl(motion)}transformed = swayed;`,
@@ -284,6 +292,7 @@ function outlineMaterial(shared: SharedUniforms, motion: Motion) {
       attribute vec3 smoothNormal;
       attribute vec4 dangle;
       uniform float time;
+      ${windGlsl}
       varying vec3 inkColor;
       void main() {
         inkColor = color;

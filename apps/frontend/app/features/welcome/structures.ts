@@ -327,7 +327,7 @@ function scatterRoofFoliage(
     reach: number;
     kind: 'sakura' | 'maple' | 'bamboo';
   }[] = [
-    { ...sakuraTrees[0]!, reach: 6.2, kind: 'sakura' },
+    { ...sakuraTrees[0]!, reach: 8.2, kind: 'sakura' },
     { ...sakuraTrees[1]!, reach: 4.2, kind: 'sakura' },
     { x: -5.55, z: 0.85, reach: 4.8, kind: 'maple' },
     { x: 5.55, z: -5.55, reach: 4.6, kind: 'bamboo' },
@@ -387,7 +387,7 @@ function scatterRoofFoliage(
     for (const { seg, slopeWeight } of segments) {
       const [u0] = top[seg]!,
         [u1] = top[seg + 1]!;
-      const cu = (u0 + u1) * 0.2;
+      const cu = (u0 + u1) * 0.5;
       const wx = spec.x + cx * cosR + cu * sinR;
       const wz = spec.z - cx * sinR + cu * cosR;
       let bestKind: 'sakura' | 'maple' | 'bamboo' = 'sakura';
@@ -411,15 +411,19 @@ function scatterRoofFoliage(
   if (!cells.length || totalWeight <= 0) return;
 
   const area = spec.width * (spec.front + spec.back);
-  // About half the original count (~55-65 pieces total across all roofs),
-  // concentrated on the tree-facing valleys of each roof.
-  const targetDrifts = Math.max(4, Math.round(area * 0.68 + 3.5));
+  // Extra windblown petals settle in the same sheltered tile valleys.
+  const leafDrifts = Math.max(4, Math.round(area * 0.68 + 3.5));
+  const petals = cells.filter((cell) => cell.kind === 'sakura');
+  const petalWeight = petals.reduce((sum, cell) => sum + cell.weight, 0);
+  const targetDrifts = leafDrifts + Math.ceil(area * 0.82 + 2);
 
   let order = 0;
   for (let d = 0; d < targetDrifts; d++) {
-    let pick = rand() * totalWeight;
-    let chosen = cells[0]!;
-    for (const cell of cells) {
+    const nearCherry = d >= leafDrifts && petals.length > 0;
+    const candidates = nearCherry ? petals : cells;
+    let pick = rand() * (nearCherry ? petalWeight : totalWeight);
+    let chosen = candidates[0]!;
+    for (const cell of candidates) {
       pick -= cell.weight;
       if (pick <= 0) {
         chosen = cell;
@@ -454,14 +458,15 @@ function scatterRoofFoliage(
       const y = v + Math.cos(theta) * lift;
       const z = u - Math.sin(theta) * lift;
 
-      const isSakura = chosen.kind === 'sakura' ? rand() < 0.86 : rand() < 0.22;
+      const isSakura =
+        d >= leafDrifts || rand() < (chosen.kind === 'sakura' ? 0.86 : 0.22);
       const tone = isSakura
         ? petalTones[Math.floor(rand() * petalTones.length)]!
         : chosen.kind === 'maple'
           ? mapleTones[Math.floor(rand() * mapleTones.length)]!
           : bambooTones[Math.floor(rand() * bambooTones.length)]!;
       const geometry = isSakura
-        ? roofSakuraPetal(0.03 + rand() * 0.012)
+        ? roofSakuraPetal(0.035 + rand() * 0.016)
         : chosen.kind === 'maple' && rand() < 0.72
           ? roofMapleLeaf(0.036 + rand() * 0.014)
           : roofPointedLeaf(0.034 + rand() * 0.013);
@@ -1493,6 +1498,28 @@ export function buildHokora(b: ToonBuilder) {
     layer(1.47, 0.105, 1.87, 'redDark');
     layer(1.55, 0.07, 1.94, 'roofEdge');
     b.box(0.12, 0.11, 1.63, 'roofEdge', 0, 1.957, 0);
+    // The small shrine has a transverse gable. Follow each sloping facet.
+    const petals = seeded(5476);
+    for (let i = 0; i < 13; i++) {
+      const side = i % 3 === 0 ? -1 : 1;
+      const j = 1 + Math.floor(petals() * (half.length - 2));
+      const [u, v] = half[j]!,
+        [nextU, nextV] = half[j + 1]!;
+      const t = 0.2 + 0.6 * petals();
+      const pitch = side * Math.atan2(nextV - v, nextU - u);
+      const petal = roofSakuraPetal(0.043 + petals() * 0.023)
+        .rotateZ(petals() * Math.PI * 2)
+        .rotateX(-Math.PI / 2)
+        .rotateZ(pitch);
+      b.part(
+        petal,
+        i % 3 ? 'blossom' : 'blossomLight',
+        side * THREE.MathUtils.lerp(u, nextU, t),
+        1.95 + THREE.MathUtils.lerp(v, nextV, t),
+        (petals() - 0.5) * 1.38,
+        { ...trim, still: true },
+      );
+    }
     for (const side of [-1, 1]) {
       const pz = side * 0.57;
       b.box(1.49, 0.095, 0.11, 'red', 0, 1.35, pz);
@@ -1504,11 +1531,12 @@ export function buildHokora(b: ToonBuilder) {
 
     const rope = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-0.62, 1.32, 0.65),
-      new THREE.Vector3(0, 1.115, 0.69),
+      new THREE.Vector3(0, 1.185, 0.69),
       new THREE.Vector3(0.62, 1.32, 0.65),
     ]);
     b.part(new THREE.TubeGeometry(rope, 16, 0.038, 7), 'straw', 0, 0, 0);
-    for (const t of [0, 0.22, 0.41, 0.59, 0.78, 1]) {
+    // Frame the ears of the stone guardian with the inner pair of shide.
+    for (const t of [0, 0.15, 0.3, 0.7, 0.85, 1]) {
       const p = rope.getPoint(t);
       if (t === 0 || t === 1) {
         b.cylinder(0.065, 0.027, 0.27, 'straw', p.x, p.y - 0.14, p.z, 7);

@@ -1,3 +1,6 @@
+import { createShrineFox } from './fox';
+import { shrineSpirit } from './spirit';
+import { windGlsl, gustPeriod } from './wind';
 import type { LedgeLife } from './ledge';
 import { plungePool, poolRadius } from './stream';
 import { onSummit } from './summit';
@@ -298,14 +301,19 @@ function buildGrass(
   material.name = 'grass-tufts';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.time = shared.time;
-    shader.vertexShader = `uniform float time;\n${shader.vertexShader}`.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
+    shader.vertexShader =
+      `uniform float time;\n${windGlsl}\n${shader.vertexShader}`.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
       vec2 root = instanceMatrix[3].xz;
       float bend = position.y / 0.17;
+      // Undo each tuft's random yaw so gusts bend them in one world direction.
+      mat2 axes = mat2(instanceMatrix[0].xz, instanceMatrix[2].xz);
+      vec2 localWind = vec2(.052,.068) * axes / length(instanceMatrix[0].xz);
+      transformed.xz += localWind * breeze(root) * bend*bend;
       transformed.x += sin(time * 1.9 + root.x * 1.3 + root.y * 0.7) * 0.04 * bend;
       transformed.z += cos(time * 1.6 + root.x * 0.6) * 0.025 * bend;`,
-    );
+      );
   };
   material.customProgramCacheKey = () => 'welcome-grass';
   const grass = new THREE.InstancedMesh(
@@ -362,6 +370,7 @@ function buildPetals(count: number) {
   shape.lineTo(0, 0.02);
   shape.lineTo(-0.02, 0.035);
   shape.quadraticCurveTo(-0.04, -0.01, 0, -0.04);
+  const capacity = count * 3;
   const petals = new THREE.InstancedMesh(
     new THREE.ShapeGeometry(shape),
     new THREE.MeshLambertMaterial({
@@ -369,15 +378,15 @@ function buildPetals(count: number) {
       emissive: palette.blossomLight,
       emissiveIntensity: 0.25,
     }),
-    count,
+    capacity,
   );
   petals.name = 'falling-petals';
   petals.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   petals.frustumCulled = false;
   const dummy = new THREE.Object3D();
   const tint = new THREE.Color();
-  const starts = Array.from({ length: count }, (_, i) => {
-    const { position, color } = cherryPetalStart(i);
+  const starts = Array.from({ length: capacity }, (_, i) => {
+    const { position, color } = cherryPetalStart(i < count ? i : 2 * i);
     petals.setColorAt(i, tint.setHex(color));
     return position;
   });
@@ -404,6 +413,34 @@ function buildPetals(count: number) {
           time * 0.7 + seed * 0.5,
         );
         dummy.scale.setScalar(fade);
+        dummy.updateMatrix();
+        petals.setMatrixAt(i, dummy.matrix);
+      }
+      // The gust lifts petals over the court before they sink beyond the rim.
+      const elapsed = (time + gustPeriod - 5) % gustPeriod;
+      petals.count = elapsed < 19 ? capacity : count;
+      for (let i = count; i < petals.count; i++) {
+        const start = starts[i]!;
+        const phase = i * 2.39996;
+        const t = THREE.MathUtils.clamp(
+          (elapsed - ((i * 0.618) % 1) * 3.6) / (12 + (i % 7) * 0.5),
+          0,
+          1,
+        );
+        const arch = Math.sin(t * Math.PI);
+        dummy.position.set(
+          start.x +
+            t * (10 + 4 * Math.cos(phase)) +
+            arch * Math.sin(time * 0.86 + phase),
+          start.y * (1 - 0.73 * t) +
+            arch * (0.38 * Math.sin(phase + time) + 1.4) -
+            10 * t ** 5,
+          start.z +
+            t * (19 + 3 * Math.sin(phase)) +
+            arch * Math.sin(time * 0.66 + phase),
+        );
+        dummy.rotation.set(time * 2 + phase, phase + time, time * 0.87);
+        dummy.scale.setScalar(Math.min(1.25, t * 17, (1 - t) * 10));
         dummy.updateMatrix();
         petals.setMatrixAt(i, dummy.matrix);
       }
@@ -605,6 +642,8 @@ export function createGardenLife(
   const basin = createBasinWater(shared, ramp);
   const slimes = createWaterSlimes(shared);
   const swing = createCherrySwing(shared, ramp);
+  const fox = createShrineFox(shared, ramp);
+  const spirit = shrineSpirit(shared, ramp);
   root.add(
     buildDangling(shared, ramp),
     buildGrass(shared, ramp, mobile ? 260 : 520, ledges.grass),
@@ -614,6 +653,8 @@ export function createGardenLife(
     basin.root,
     slimes.root,
     swing.root,
+    fox.root,
+    spirit.root,
   );
   return {
     root,
@@ -626,11 +667,13 @@ export function createGardenLife(
       uniforms.scale.value = pixelRatio;
       flies.setGlow(light, pixelRatio);
     },
-    update(time: number) {
+    update(time: number, day = 1) {
       falling.update(time);
       basin.update(time);
       slimes.update(time);
       swing.update(time);
+      fox.update(time);
+      spirit.update(day);
     },
   };
 }

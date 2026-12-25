@@ -3,6 +3,8 @@ import type { Daylight } from './daylight';
 import { groundAt, lanterns, valley } from './layout';
 import { buildMountain, meadowDistance, meadowHeight } from './mountain';
 import { cliffLighting } from './cliff';
+import { createMountainMist } from './mist';
+import { createPondReflections } from './pond';
 import { createWaterfall } from './waterfall';
 import { palette, seeded, ToonBuilder, type SharedUniforms } from './toon';
 
@@ -12,6 +14,13 @@ const color = (tone: keyof typeof palette) => new THREE.Color(palette[tone]);
 const valleyMistGlsl = /* glsl */ `
   uniform vec3 mistTint;
   uniform float mistTime;
+  uniform float afternoon;
+  // A shared oblique projection makes shade travel across lawn and cliff.
+  float cloudShade(vec3 p) {
+    vec2 q=(p.xz+p.y*vec2(.6,.39))*.28 + mistTime*vec2(-.16,-.082);
+    float bank=sin(q.x+.66*sin(q.y))+.74*cos(q.y*.83)+.32*sin(q.x*1.76+q.y*1.38);
+    return 1. - afternoon*.26*smoothstep(.12,1.02,bank);
+  }
   float valleyMist(vec3 p, float distanceToEye) {
     float low = smoothstep(18., 32., -p.y);
     vec2 q = p.xz + vec2(.23, -.08) * mistTime;
@@ -31,6 +40,7 @@ interface HazeOptions {
   strength: number;
   mistTint: { value: THREE.Color };
   mistTime: SharedUniforms['time'];
+  afternoon: { value: number };
   /** Sun-coloured edge light along the upper slopes of the ridges. */
   crest?: { value: THREE.Color };
 }
@@ -43,7 +53,7 @@ function hazeMaterial(
   name: string,
   ramp: THREE.Texture,
   haze: { value: THREE.Color },
-  { near, far, strength, crest, mistTint, mistTime }: HazeOptions,
+  { near, far, strength, crest, mistTint, mistTime, afternoon }: HazeOptions,
 ) {
   const material = new THREE.MeshToonMaterial({
     gradientMap: ramp,
@@ -54,6 +64,7 @@ function hazeMaterial(
     shader.uniforms.haze = haze;
     shader.uniforms.mistTint = mistTint;
     shader.uniforms.mistTime = mistTime;
+    shader.uniforms.afternoon = afternoon;
     if (crest) shader.uniforms.crest = crest;
     shader.vertexShader =
       `varying vec3 vHazeWorld;\n${shader.vertexShader}`.replace(
@@ -72,6 +83,7 @@ function hazeMaterial(
         outgoingLight += crest * crestEdge * smoothstep(-9.0, 9.0, vHazeWorld.y);`
           : ''
       }
+        outgoingLight *= cloudShade(vHazeWorld);
         outgoingLight = mix(outgoingLight, haze,
           smoothstep(${near.toFixed(1)}, ${far.toFixed(1)}, length(vHazeWorld.xz)) * ${strength.toFixed(2)});
         outgoingLight = mix(outgoingLight, mistTint, valleyMist(vHazeWorld, length(vViewPosition)));
@@ -211,7 +223,8 @@ export function createLandscape(
   const haze = { value: new THREE.Color(0xffd8e2) };
   const ridgeHaze = { value: new THREE.Color(0xf8e8cc) };
   const mistTint = { value: new THREE.Color() };
-  const mist = { mistTint, mistTime: shared.time };
+  const mist = { mistTint, mistTime: shared.time, afternoon: { value: 0 } };
+  const morning = { value: 0 };
   const crest = { value: new THREE.Color() };
   const random = seeded(2024);
 
@@ -231,11 +244,17 @@ export function createLandscape(
   const pools = lanternPools();
   const b = new ToonBuilder();
   const ledges = buildMountain(b);
-  const water = createWaterfall(b, shared, ramp);
+  const reflection = createPondReflections(mobile);
+  const water = createWaterfall(b, shared, ramp, reflection);
+  for (const part of water.children)
+    if (part instanceof THREE.Mesh && part.material.name === 'cascade')
+      reflection.include(part);
   const peak = b.build(shared, ramp);
   const cliffs = cliffLighting();
   peak.name = 'mountain';
-  root.add(lawn, farLawn, pools.root, peak, water);
+  const wisps = createMountainMist(shared.time, mistTint, morning);
+  root.add(lawn, farLawn, pools.root, peak, water, wisps);
+  reflection.include(wisps);
 
   // Mist lies in the valley, leaving the high court clear. Fade the far
   // forest by altitude and distance so the cliffs stay distinct.
@@ -249,6 +268,7 @@ export function createLandscape(
     const compile = mat.onBeforeCompile;
     const key = mat.customProgramCacheKey();
     const isCliff = mesh.geometry.hasAttribute('cliffFace');
+    if (isCliff) reflection.include(mesh);
     mat.customProgramCacheKey = () => key + (isCliff ? '-cliff' : '-valley');
     mat.onBeforeCompile = (shader, renderer) => {
       compile.call(mat, shader, renderer);
@@ -267,6 +287,7 @@ export function createLandscape(
         shader.fragmentShader.replace(
           '#include <opaque_fragment>',
           `
+        outgoingLight *= cloudShade(mountainPoint);
         float low=smoothstep(8.,37.,-mountainPoint.y);
         float farTrees=smoothstep(28.,52.,length(mountainPoint.xz));
         float distant=smoothstep(10.,38.,length(vViewPosition));
@@ -325,13 +346,17 @@ export function createLandscape(
   );
   mountains.name = 'mountains';
   root.add(mountains);
+  reflection.include(mountains);
 
   return {
     root,
     peak,
+    reflection,
     ledges,
     setDaylight(state: Daylight) {
       cliffs.update(state);
+      morning.value = state.morning;
+      mist.afternoon.value = state.afternoon;
       haze.value.copy(state.skyMist).lerp(state.skyTop, 0.52);
       mistTint.value.setRGB(1, 1, 1).lerp(state.skyMist, 1 - 0.78 * state.day);
       ridgeHaze.value.copy(state.skyHorizon).lerp(state.skyTop, 0.46);

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { normalizeHour, type Daylight } from './daylight';
+import { noiseGlsl } from './water';
 import { createClouds } from './clouds';
 import type { SharedUniforms } from './toon';
 
@@ -35,11 +36,14 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
     mist: { value: new THREE.Color() },
     sun: { value: new THREE.Vector3(0, 1, 0) },
     moon: { value: new THREE.Vector3(0, 1, 0) },
+    moonLight: { value: new THREE.Vector2(0, -1) },
     /** How much of each disc shows: 0 below the horizon or behind rain. */
     sunShown: { value: 0 },
     moonShown: { value: 0 },
     haze: { value: 0 },
     night: { value: 0 },
+    morning: { value: 0 },
+    evening: { value: 0 },
     time: shared.time,
   };
   const dome = new THREE.Mesh(
@@ -61,10 +65,12 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
         uniform vec3 mist;
         uniform vec3 sun;
         uniform vec3 moon;
+        uniform vec2 moonLight;
         uniform float sunShown;
         uniform float moonShown;
         uniform float haze;
-        uniform float night;
+        uniform float night,morning,evening;
+        ${noiseGlsl}
         uniform float time;
         varying vec3 direction;
         float hash(vec3 p) {
@@ -78,13 +84,22 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
           color = mix(mist, color, smoothstep(-0.22, 0.02, h));
           // Warm sky round the sun, lingering a while after it sets.
           float s = dot(d, sun);
-          float glow = pow(max(s, 0.0), 6.0) * smoothstep(-0.12, 0.04, sun.y);
-          color += vec3(1.0, 0.72, 0.5) * glow * (0.12 + haze * 0.35);
+          // Keep the dawn horizon below the bloom threshold. Only the disc
+          // and its immediate rim should catch the last of the night bloom.
+          float dawn = smoothstep(0., .5, morning);
+          float glow = pow(max(s, 0.0), mix(6., 54., dawn)) * smoothstep(-0.12, 0.04, sun.y);
+          color += vec3(1.0, 0.72, 0.5) * glow * mix(0.12 + haze * 0.35, .055, dawn);
+          if (evening+morning>.001) {
+            float wisp=hazeNoise(vec2(d.x*6.+d.z*3.+time*.014,h*29.));
+            float band=(1.-smoothstep(.04,.29,abs(h-.12))) * (.56+.44*wisp);
+            color=mix(color,vec3(1.,.66,.29),morning*band*.36);
+            color=mix(color,mix(vec3(1.,.39,.16),vec3(.96,.21,.43),wisp),evening*band*.48);
+          }
           // The sun's disc, a little larger than the moon's, warmer when low.
           vec3 sunTint = mix(vec3(1.0, 0.66, 0.4), vec3(1.0, 0.93, 0.7),
             smoothstep(0.03, 0.22, sun.y));
           float sunDisc = smoothstep(0.99972, 0.9998, s);
-          float sunHalo = pow(max(s, 0.0), 900.0) * 0.35;
+          float sunHalo = pow(max(s, 0.0), mix(900., 1900., dawn)) * mix(.35, .14, dawn);
           color = mix(color, sunTint, sunDisc * sunShown);
           color += sunTint * sunHalo * sunShown;
           if (night > 0.001) {
@@ -92,18 +107,49 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
             vec3 p = d * 150.0;
             vec3 cell = floor(p);
             float n = hash(cell);
-            vec3 star = cell + 0.25 + 0.5 * vec3(
-              hash(cell + 1.3), hash(cell + 2.7), hash(cell + 4.1));
-            float twinkle = 0.65 + 0.35 * sin(time * (1.5 + n * 2.0) + n * 80.0);
-            float lit = step(0.94, n) * smoothstep(0.24, 0.02, length(p - star));
-            color += vec3(1.0, 0.96, 0.86) * lit * twinkle * night
-              * smoothstep(0.0, 0.1, h);
-            // A pale full moon with a soft halo.
+            if (n >= .94 && h > 0.) {
+              vec3 star = cell + .25 + .5 * vec3(
+                hash(cell + 1.3), hash(cell + 2.7), hash(cell + 4.1));
+              // Each star has its own clock. A brief glint rises quickly
+              // and fades back to a steady point before the next cycle.
+              float period = mix(16., 36., hash(cell + 5.2));
+              float phase = time / period + hash(cell + 6.7);
+              float peak = .25 + .5 * hash(cell + floor(phase) + 7.4);
+              float age = (fract(phase) - peak) * period;
+              float glint = smoothstep(-.24, 0., age) * (1. - smoothstep(0., .54, age));
+              float brightness = mix(.34, .76, hash(cell + 8.6));
+              float point = 1. - smoothstep(.02 + .055 * glint, .24, length(p - star));
+              color += vec3(1., .96, .86) * point * brightness * (1. + 2.4 * glint)
+                * night * smoothstep(0., .1, h);
+            }
+            // A single short meteor at irregular intervals. Its trail
+            // points back along the same great circle as the head.
+            float event=floor(time/31.);
+            float seed=hash(vec3(event,2.,4.));
+            float age=mod(time,31.)-4.-seed*19.;
+            if(age>0. && age<1.1){
+              float altitude = mix(.065,.52,hash(vec3(event,7.,1.)));
+              vec3 centre=normalize(vec3(seed*1.17-.93,altitude,-1.));
+              vec3 tangent=normalize(cross(centre,vec3(.23+.35*seed,1.,0.)));
+              float behind=(age-.5)*.34-dot(d,tangent);
+              float across=abs(dot(d,cross(centre,tangent)));
+              float trail=(1.-smoothstep(0.,.0012,across)) * (1.-smoothstep(0.,.115,behind))*step(0.,behind);
+              float head=1.-smoothstep(.0005,.0028,length(vec2(behind,across)));
+              float fade=smoothstep(0.,.18,age)*(1.-smoothstep(.61,1.1,age));
+              color+=vec3(.78,.87,1.)*(.22*trail+.48*head)*night*fade*
+                smoothstep(.01,.13,h)*max(0.,dot(d,centre));
+            }
+            // Light the visible half of a sphere as the moon waxes and wanes.
             float m = dot(d, moon);
-            float disc = smoothstep(0.99978, 0.99986, m);
+            float disc = smoothstep(.99980, .99984, m);
+            if (disc > 0.) {
+              float x = dot(d, normalize(cross(moon, vec3(0.,1.,0.)))) / .019;
+              float z = sqrt(max(0., 1. - (1. - m) / .00020));
+              float lit = smoothstep(0., .065, dot(vec2(x,z), moonLight));
+              color = mix(color, vec3(.86,.82,.7), disc * lit * moonShown);
+            }
             float halo = pow(max(m, 0.0), 1500.0) * 0.18 + pow(max(m, 0.0), 120.0) * 0.05;
-            color = mix(color, vec3(0.86, 0.82, 0.7), disc * moonShown);
-            color += vec3(0.75, 0.8, 1.0) * halo * moonShown;
+            color += vec3(0.75, 0.8, 1.0) * halo * moonShown * (.5 + .5 * moonLight.y);
           }
           gl_FragColor = vec4(color, 1.0);
           #include <colorspace_fragment>
@@ -118,16 +164,20 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
   const clearHorizon = new THREE.Color(0x4db6ed);
   const clouds = createClouds(shared, mobile);
   root.add(clouds.root);
-
   return {
     root,
-    setDaylight(state: Daylight) {
+    setDaylight(state: Daylight, now = Date.now()) {
+      // A 30-day cycle on the real clock, independent of the scene slider.
+      const phase = (((now / 86_400_000) % 30) / 30) * Math.PI * 2;
+      uniforms.moonLight.value.set(Math.sin(phase), -Math.cos(phase));
       const clear = state.clearSky * state.day * (1 - state.haze);
       uniforms.top.value.copy(state.skyTop).lerp(clearTop, clear);
       uniforms.horizon.value.copy(state.skyHorizon).lerp(clearHorizon, clear);
       uniforms.mist.value.copy(state.skyMist);
       uniforms.haze.value = state.haze;
       uniforms.night.value = state.stars;
+      uniforms.morning.value = state.morning;
+      uniforms.evening.value = state.evening;
       clouds.setDaylight(state);
     },
     update(time: number, hour: number, clearSky: number) {

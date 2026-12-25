@@ -6,6 +6,33 @@ export interface LedgeLife {
   fireflies: THREE.Vector3[];
 }
 
+// A broken slab, smaller angular chunks and a loose tail of chips.
+export function scatterRubble(
+  b: ToonBuilder,
+  random: () => number,
+  size: number,
+  sample: (distance: number) => THREE.Vector3,
+) {
+  const count = 7 + Math.floor(random() * 6);
+  for (let i = 0; i < count; i++) {
+    const r = size * (i ? (0.53 + random() * 0.5) / Math.sqrt(i + 1) : 1);
+    const p = sample(i ? size * (0.94 + random() * 2.6) : 0);
+    b.ball(
+      r,
+      i === 0 ? 'crag' : random() < 0.56 ? 'stoneDark' : 'stone',
+      p.x,
+      p.y + r * 0.09,
+      p.z,
+      [1.07 + random() * 0.44, 0.47 + random() * 0.42, 0.82],
+      {
+        outline: false,
+        rotation: [random() * 0.33, random() * Math.PI, -random() * 0.35],
+      },
+      0,
+    );
+  }
+}
+
 // Sample the inset, planar crown. Interpolation keeps every root on the
 // slope, even where the rock narrows to a point above a lower shelf.
 export function dressLedge(
@@ -110,5 +137,18 @@ export function dressLedge(
       p.z,
       { outline: false, still: true },
     );
+  }
+
+  // Place debris on the wide beds. Interpolate within the convex cap so
+  // even the outlying fragments stay on the inclined rock surface.
+  if (area > 6) {
+    const start = sample().lerp(center, 0.14);
+    const size = Math.min(0.56, Math.sqrt(area) * (0.07 + random() * 0.055));
+    scatterRubble(b, random, size, (distance) => {
+      const end = rim[Math.floor(random() * rim.length)]!;
+      return start
+        .clone()
+        .lerp(end, Math.min(0.92, distance / start.distanceTo(end)));
+    });
   }
 }

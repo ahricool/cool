@@ -172,9 +172,28 @@ export function rockFaces(rock: Rock) {
   return polygons;
 }
 
-// Roll a small sphere over an inset rock. The centre planes stay exactly
-// where they were, and short edges can disappear without folding over.
-function roundedCore(polygons: THREE.Vector3[][], radius: number) {
+// Wear varies from one side of the rock to the other. A linear radius
+// keeps the centre faces flat and gives adjacent faces the same edge.
+function roundedCore(polygons: THREE.Vector3[][], rock: Rock) {
+  const [x, y, z] = rock.crown;
+  const random = seeded(
+    1 + Math.abs(Math.round(x * 7393 + y * 3571 + z * 9311)),
+  );
+  const angle = random() * Math.PI * 2;
+  const gradient = new THREE.Vector3(
+    Math.cos(angle),
+    (random() - 0.5) * 0.7,
+    Math.sin(angle),
+  );
+  const distances = polygons.flat().map((p) => gradient.dot(p));
+  const low = Math.min(...distances);
+  const span = Math.max(...distances) - low;
+  const size = Math.min(0.37, rock.width * 0.21, rock.depth * 0.21);
+  const narrow = size * (0.13 + random() * 0.25);
+  const slope = (size * (0.54 + random() * 0.6) - narrow) / span;
+  gradient.multiplyScalar(slope);
+  const offset = narrow - low * slope;
+  const radius = (p: THREE.Vector3) => offset + gradient.dot(p);
   const planes = polygons.flatMap((face, index) => {
     if (face.length < 3) return [];
     const normal = THREE.Triangle.getNormal(
@@ -183,11 +202,15 @@ function roundedCore(polygons: THREE.Vector3[][], radius: number) {
       face[2]!,
       new THREE.Vector3(),
     );
-    return [
-      { normal, limit: normal.dot(face[0]!) - radius, original: face, index },
-    ];
+    return [{ normal, limit: normal.dot(face[0]!), original: face, index }];
   });
-  const core = intersect(planes);
+  // The rolling centre p satisfies normal·p + radius(p) <= limit.
+  const core = intersect(
+    planes.map(({ normal, limit }) => ({
+      normal: normal.clone().add(gradient),
+      limit: limit - offset,
+    })),
+  );
   const incident = new Map<THREE.Vector3, THREE.Vector3[]>();
   for (const [i, face] of core.entries()) {
     for (const p of face) {
@@ -201,13 +224,15 @@ function roundedCore(polygons: THREE.Vector3[][], radius: number) {
     for (const n of normals) radial.add(n);
     corners.set(p, radial.normalize());
   }
-  return { planes, core, incident, corners };
+  return { planes, core, incident, corners, radius };
 }
 
 export function addRock(b: ToonBuilder, rock: Rock, tone: Tone) {
   const polygons = rockFaces(rock);
-  const radius = Math.min(0.23, rock.width * 0.14, rock.depth * 0.14);
-  const { planes, core, incident, corners } = roundedCore(polygons, radius);
+  const { planes, core, incident, corners, radius } = roundedCore(
+    polygons,
+    rock,
+  );
   const positions: number[] = [],
     normals: number[] = [],
     mapping: number[] = [];
@@ -234,7 +259,7 @@ export function addRock(b: ToonBuilder, rock: Rock, tone: Tone) {
       1,
     );
     function emit(p: THREE.Vector3, n: THREE.Vector3) {
-      point.copy(p).addScaledVector(n, radius);
+      point.copy(p).addScaledVector(n, radius(p));
       if (index === 0 && rock.grass) {
         turf.push(...point);
         turfNormals.push(...n);
@@ -293,6 +318,6 @@ export function addRock(b: ToonBuilder, rock: Rock, tone: Tone) {
   }
   // Root planting on the remaining level part of the ledge.
   return core[0]!.map((p) =>
-    p.clone().addScaledVector(planes[0]!.normal, radius),
+    p.clone().addScaledVector(planes[0]!.normal, radius(p)),
   );
 }
