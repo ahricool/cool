@@ -4,9 +4,10 @@ import { addRock } from './rock';
 import { valley } from './layout';
 import { middlePool, plungePool, poolRadius } from './stream';
 import { seeded, type ToonBuilder, type Tone } from './toon';
-import { brush, trailingIvy } from './groundcover';
+import { brush, flower, trailingIvy } from './groundcover';
 import { forestTree, pine } from './vegetation';
 import { buildLedgeCherry } from './cherry';
+import { buildHokora } from './structures';
 import { rim, nearWater } from './summit';
 
 type Point = THREE.Vector3Tuple;
@@ -302,9 +303,97 @@ function buttress(b: ToonBuilder) {
   );
 }
 
+// Small planting pockets frame the open porch and leave its approach clear.
+function dressShrineGarden(b: ToonBuilder, y: number) {
+  const random = seeded(4822);
+  const plain = { still: true, outline: false };
+  for (const [x, z, size] of [
+    [20.16, -4.89, 0.32],
+    [21.4, -5.11, 0.22],
+    [21.25, -3.21, 0.16],
+    [22.69, -3.93, 0.26],
+    [22.96, -2.67, 0.2],
+    [20.3, -3.08, 0.12],
+  ] as const) {
+    for (let i = 0; i < 3; i++) {
+      const r = size * (1 - i * 0.31);
+      b.ball(
+        r,
+        i === 0 ? 'stoneDark' : 'stone',
+        x + i * size * 0.76,
+        y - 0.02,
+        z + (random() - 0.5) * size,
+        [1.12, 0.6 + random() * 0.42, 0.89],
+        { ...plain, rotation: [0, random() * 3, 0] },
+        0,
+      );
+    }
+  }
+  for (const [x, z, r, tone] of [
+    [19.97, -4.48, 0.24, 'green'],
+    [20.54, -5.18, 0.34, 'green'],
+    [20.93, -5.38, 0.22, 'violet'],
+    [21.83, -4.82, 0.32, 'turquoise'],
+    [22.24, -4.35, 0.25, 'green'],
+    [22.87, -3.62, 0.34, 'green'],
+    [23.28, -3.15, 0.26, 'violet'],
+    [22.04, -2.66, 0.23, 'green'],
+    [21.53, -3.27, 0.28, 'turquoise'],
+    [20.4, -2.92, 0.16, 'green'],
+    [20.15, -3.89, 0.13, 'green'],
+  ] as const)
+    brush(b, x, y - 0.025, z, r, tone, true);
+
+  for (const [x, z, tone] of [
+    [20.18, -4.25, 'azalea'],
+    [20.44, -4.66, 'white'],
+    [21.66, -4.23, 'azalea'],
+    [21.27, -3.38, 'white'],
+    [21.78, -2.64, 'azalea'],
+    [22.32, -3.93, 'white'],
+    [20.64, -2.78, 'mapleGold'],
+  ] as const) {
+    for (let i = 0; i < 6; i++) {
+      const d = 0.08 * Math.sqrt(i);
+      const px = x + Math.cos(i * 2.4) * d,
+        pz = z + Math.sin(i * 2.4) * d;
+      const h = 0.09 + random() * 0.09;
+      if (i % 2 === 0) brush(b, px, y - 0.014, pz, 0.11, 'green');
+      b.beam([px, y, pz], [px, y + h, pz], 0.008, 'leafDeep', 0.005, plain, 4);
+      flower(b, px, y + h, pz, 0.054 + random() * 0.031, tone);
+    }
+  }
+
+  // Most petals settle under the cherry, with a thinner drift past the shrine.
+  for (const [x, z, spread, count] of [
+    [22.33, -3.32, 0.81, 37],
+    [21.48, -3.86, 0.58, 19],
+    [20.62, -3.57, 0.52, 13],
+    [20.53, -4.86, 0.44, 12],
+  ] as const) {
+    for (let i = 0; i < count; i++) {
+      const a = random() * Math.PI * 2,
+        r = spread * Math.sqrt(random());
+      const leaf = new THREE.CircleGeometry(0.019 + random() * 0.022, 5);
+      leaf
+        .scale(1.4, 0.76, 1)
+        .rotateZ(random() * Math.PI)
+        .rotateX(-Math.PI / 2);
+      b.part(
+        leaf,
+        random() < 0.23 ? 'mapleGold' : i % 2 ? 'blossom' : 'blossomLight',
+        x + Math.cos(a) * r,
+        y + 0.006 + random() * 0.004,
+        z + Math.sin(a) * r * 0.74,
+        plain,
+      );
+    }
+  }
+}
+
 function peaks(b: ToonBuilder, life: LedgeLife) {
   // [crest X, height, Z, half widths, horizontal shift at foot, planting].
-  // Planting: 0 bare, 1 shrubs, 2 pine, or a cherry blossom colour.
+  // Planting: 0 bare, 1 shrubs, 2 pine, a cherry blossom colour or the shrine.
   // Keep the summit footprint intact. Short lateral shifts and staggered
   // shelves keep the lower flank slender and the cascade unobstructed.
   const main = [
@@ -331,7 +420,7 @@ function peaks(b: ToonBuilder, life: LedgeLife) {
     [-13.63, -21.18, -5.7, 1.78, 2.03, -0.84, -1.21, 2],
   ] as const;
   const companion = [
-    [21.72, -2.95, -4.2, 2.51, 2.15, -2.15, 0.12, 'pink'],
+    [21.72, -2.95, -4.2, 2.51, 2.15, -2.15, 0.12, 'shrine'],
     [19.59, -6.26, -3.61, 0.97, 1.37, -2.27, 1.64, 0],
     [23.74, -9.5, -3.03, 1.48, 1.56, 2.17, 1.24, 0],
     [18.76, -15.67, -2.02, 1.94, 2, -1.47, 1.72, 2],
@@ -346,6 +435,7 @@ function peaks(b: ToonBuilder, life: LedgeLife) {
     [21.72, -4.2, companion],
   ] as const)
     for (const [x, y, z, width, depth, dx, dz, tree] of spurs) {
+      const shrine = tree === 'shrine';
       const random = seeded(Math.round((x + 14) * 39971 + (z + 14) * 1237));
       const dir = Math.atan2(x - centreX, z - centreZ);
       const s = Math.sin(dir),
@@ -379,13 +469,16 @@ function peaks(b: ToonBuilder, life: LedgeLife) {
         {
           crown: [tx, y, tz],
           foot: [mx, seam - 2.65, mz],
-          width: span,
-          depth: reach,
+          // Widen and level just the grassy crown above the saddle.
+          width: span * (shrine ? 1.18 : 1),
+          depth: reach * (shrine ? 1.11 : 1),
           facing,
-          tilt: [
-            (random() - 0.5) * span * (grass ? 0.59 : 1.44),
-            -reach * (grass ? 0.21 : 0.55),
-          ],
+          tilt: shrine
+            ? [0, 0]
+            : [
+                (random() - 0.5) * span * (grass ? 0.59 : 1.44),
+                -reach * (grass ? 0.21 : 0.55),
+              ],
           grass,
         },
         tone,
@@ -407,6 +500,21 @@ function peaks(b: ToonBuilder, life: LedgeLife) {
       }
       if (!grass) continue;
       dressLedge(b, life, cap, dir, false);
+      if (shrine) {
+        buildHokora(b);
+        buildLedgeCherry(
+          b,
+          random,
+          tx + 0.97,
+          y - 0.06,
+          tz + 0.14,
+          0.86,
+          'pink',
+          true,
+        );
+        dressShrineGarden(b, y);
+        continue;
+      }
       const size = Math.min(span, reach);
       // Plant towards an actual corner of the sloping ledge, keeping the
       // trunk at the crown and the shrubs rooted in the same plane.
@@ -444,6 +552,12 @@ export function meadowDistance(x: number, z: number) {
   );
 }
 
+function poolClearance(x: number, z: number) {
+  const dx = x - plungePool.x,
+    dz = z - plungePool.z;
+  return Math.hypot(dx, dz) - poolRadius(plungePool, Math.atan2(dz, dx));
+}
+
 export function meadowHeight(x: number, z: number) {
   const edge = THREE.MathUtils.smoothstep(meadowDistance(x, z), 20, 28);
   const ridge =
@@ -456,12 +570,16 @@ export function meadowHeight(x: number, z: number) {
   );
   // Let the turf slope down to the irregular waterline, with room for
   // interpolation between neighbouring terrain vertices along the bank.
-  const dx = x - plungePool.x,
-    dz = z - plungePool.z;
-  const bank = Math.hypot(dx, dz) - poolRadius(plungePool, Math.atan2(dz, dx));
+  const bank = poolClearance(x, z);
+  // Keep a grassy rim where the western shore meets the outer slope.
+  const rimHeight = THREE.MathUtils.lerp(
+    plungePool.y + 0.32,
+    valley.bottom,
+    THREE.MathUtils.smoothstep(bank, 2.8, 8),
+  );
   return THREE.MathUtils.lerp(
     plungePool.y - 0.045,
-    meadow,
+    Math.max(meadow, rimHeight),
     THREE.MathUtils.smoothstep(bank, 0.72, 2.8),
   );
 }
@@ -471,11 +589,7 @@ function foothills(b: ToonBuilder) {
   for (let i = 0; i < 82; i++) {
     const x = -24 + random() * 60,
       z = 9 + random() * 18;
-    if (
-      Math.hypot(x, z) < 15 ||
-      Math.hypot(x - plungePool.x, z - plungePool.z) < plungePool.r + 1.55
-    )
-      continue;
+    if (Math.hypot(x, z) < 15 || poolClearance(x, z) < 1.55) continue;
     const y = meadowHeight(x, z);
     if (y < valley.floor - 1.2) continue;
     const s = 0.5 + random() * 0.95;
@@ -583,6 +697,7 @@ export function buildMountain(b: ToonBuilder) {
     const spacing = THREE.MathUtils.lerp(2.5, 5, distance);
     if (trunks.some(([tx, tz]) => (x - tx) ** 2 + (z - tz) ** 2 < spacing ** 2))
       continue;
+    if (nearPool && poolClearance(x, z) < s + 0.6) continue;
     trunks.push([x, z]);
     const y = meadowHeight(x, z) - 0.14;
     forestTree(b, x, y, z, s, i % 3 === 0);

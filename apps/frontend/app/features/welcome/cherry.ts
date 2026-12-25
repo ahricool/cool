@@ -33,6 +33,7 @@ const bloomTones = {
 
 type Cherry = {
   sacred: boolean;
+  fullCrown?: boolean;
   color: keyof typeof cherryTones;
   seed: number;
 };
@@ -436,8 +437,8 @@ function floweringSpray(
     stem.y -= Math.max(0, stem.y - liftCrown(7.1, sacred)) * 0.52;
     const fork = center.clone().lerp(stem, 0.47);
     fork.y -= 0.11 * r;
-    // The old cherry has enough large branches to carry the whole flower mass.
-    if (!sacred) {
+    // Independent infill sits among existing branches and needs no extra twigs.
+    if (!sacred && !fill) {
       b.beam(
         center.toArray(),
         fork.toArray(),
@@ -563,6 +564,7 @@ export function buildLedgeCherry(
   z: number,
   size: number,
   color: Cherry['color'],
+  fullCrown = false,
 ) {
   const matrix = new THREE.Matrix4()
     .makeRotationY(random() * tau)
@@ -571,6 +573,7 @@ export function buildLedgeCherry(
   b.withTransform(matrix, () =>
     buildCherry(b, {
       sacred: false,
+      fullCrown,
       color,
       seed: 1 + Math.floor(random() * 100000),
     }),
@@ -757,15 +760,44 @@ function buildCherry(b: ToonBuilder, tree: Cherry) {
       }
     }
   }
-  if (sacred) {
+  if (sacred || tree.fullCrown) {
     const fillRandom = seeded(72136);
-    for (const [x, y, z, r] of crownFill) {
-      const center = new THREE.Vector3(x, branchHeight(y, true), z);
+    for (const [x, y, z, r] of sacred ? crownFill : shrineFill) {
+      const center = new THREE.Vector3(x, branchHeight(y, sacred), z);
       floweringSpray(b, flowers, fillRandom, center, r, true);
     }
   }
   flowers.finish();
 }
+
+// Counterbalance the long west bough and soften the gaps under the shrine cherry.
+const shrineFill: Limb[] = [
+  [4.06, 3.53, -0.36, 1.04],
+  [3.39, 3.82, 1.41, 1.08],
+  [3.18, 4.05, -1.72, 1.11],
+  [2.78, 4.64, -0.12, 1.2],
+  [1.43, 3.61, 2.87, 1.03],
+  [2.4, 3.5, 2.17, 0.92],
+  [0.15, 3.67, 3.39, 0.91],
+  [-2.16, 3.74, 2.37, 0.92],
+  [-3.57, 3.54, 1.24, 0.87],
+  [-2.84, 3.62, 0.98, 0.94],
+  [-2.25, 3.54, -0.12, 0.95],
+  [-2.94, 4.35, -0.7, 1.03],
+  [-1.22, 4.31, -1.67, 1.02],
+  [2.15, 3.75, 0.36, 1.04],
+  [-2.43, 3.86, -2.45, 0.99],
+  [-0.85, 3.7, -3.15, 1.04],
+  [1.21, 3.66, -3.05, 0.96],
+  [2.41, 3.7, -2.47, 0.94],
+  [1.54, 4.18, -1.22, 1.1],
+  [-1.41, 4.03, 0.45, 1.05],
+  [0.2, 4.97, 0.14, 1.14],
+  [-1.64, 5.17, 0.96, 1.02],
+  [1.47, 5.04, 1.63, 1.07],
+  [-2.72, 3.49, -1.24, 0.93],
+  [-3.63, 3.72, -1.06, 0.88],
+];
 
 // Independent sprays shape the silhouette without a lattice of dark twigs.
 // Their seed is separate so adjustments never reshuffle the main branches.

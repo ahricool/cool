@@ -13,7 +13,7 @@ export const welcomeViews: Record<
   string,
   [THREE.Vector3Tuple, THREE.Vector3Tuple, WelcomeFraming]
 > = {
-  '0': [[9, -8, 71], [5, -15.6, 4], 'panorama'], // panorama
+  '0': [[9, -8, 71], [5, -15.6, 10.6], 'panorama'], // panorama
   '2': [[6, -26, 58], [7, -13.6, 0], 'panorama'], // valley
   '3': [[-20, 3, -49], [0, -7.5, 0], 'panorama'], // north face
   '4': [[-54, -4, 39], [-6, -14, 6], 'panorama'], // falls
