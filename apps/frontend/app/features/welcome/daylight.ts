@@ -23,13 +23,8 @@ export function daylightAt(hour: number, wet = 0) {
   // Peaks at sunrise and sunset so dusk gets its own colours instead of grey midpoints.
   const dusk = Math.min(1, twilight * 3.2);
   const veil = wet * day;
-  // Progress across the sky: 0 at rising, 1 at setting, on to 2 below the
-  // horizon. The moon keeps half a day behind the sun.
-  const sunArc = ((normalizeHour(hour) - 6 + 24) % 24) / 12;
   return {
     day,
-    sunArc,
-    moonArc: (sunArc + 1) % 2,
     /** Rain clouds hide the sun and moon discs. */
     clearSky: 1 - wet,
     sunPosition: new THREE.Vector3(
@@ -68,7 +63,7 @@ export function daylightAt(hour: number, wet = 0) {
     stars: (1 - THREE.MathUtils.smoothstep(altitude, -0.3, 0.02)) * (1 - wet),
     ink: 0.55 + day * 0.45,
     motes: 0.35 + (1 - day) * 0.65,
-    /** Fireflies come out only in full dark and shelter from the rain. */
+    /** The full swarm appears after dusk and shelters from the rain. */
     fireflies: (1 - THREE.MathUtils.smoothstep(day, 0.02, 0.35)) * (1 - wet),
   };
 }

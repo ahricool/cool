@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Daylight } from './daylight';
+import { normalizeHour, type Daylight } from './daylight';
 import { createClouds } from './clouds';
 import type { SharedUniforms } from './toon';
 
@@ -114,26 +114,32 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
   dome.frustumCulled = false;
   root.add(dome);
 
+  const clearTop = new THREE.Color(0x217ac9);
+  const clearHorizon = new THREE.Color(0x4db6ed);
   const clouds = createClouds(shared, mobile);
   root.add(clouds.root);
 
   return {
     root,
     setDaylight(state: Daylight) {
-      uniforms.top.value.copy(state.skyTop);
-      uniforms.horizon.value.copy(state.skyHorizon);
+      const clear = state.clearSky * state.day * (1 - state.haze);
+      uniforms.top.value.copy(state.skyTop).lerp(clearTop, clear);
+      uniforms.horizon.value.copy(state.skyHorizon).lerp(clearHorizon, clear);
       uniforms.mist.value.copy(state.skyMist);
-      skyPath(state.sunArc, uniforms.sun.value);
-      skyPath(state.moonArc, uniforms.moon.value);
-      // Each disc rises out from behind the ridges and sinks back into them.
-      const shown = (direction: THREE.Vector3) =>
-        THREE.MathUtils.smoothstep(direction.y, 0, 0.03) * state.clearSky;
-      uniforms.sunShown.value = shown(uniforms.sun.value);
-      uniforms.moonShown.value = shown(uniforms.moon.value);
       uniforms.haze.value = state.haze;
       uniforms.night.value = state.stars;
       clouds.setDaylight(state);
     },
-    update: clouds.update,
+    update(time: number, hour: number, clearSky: number) {
+      clouds.update(time);
+      // 0 at sunrise, 1 at sunset, then below the horizon until 2.
+      const arc = ((normalizeHour(hour) - 6 + 24) % 24) / 12;
+      const sun = skyPath(arc, uniforms.sun.value);
+      const moon = skyPath((arc + 1) % 2, uniforms.moon.value);
+      uniforms.sunShown.value =
+        THREE.MathUtils.smoothstep(sun.y, 0, 0.03) * clearSky;
+      uniforms.moonShown.value =
+        THREE.MathUtils.smoothstep(moon.y, 0, 0.03) * clearSky;
+    },
   };
 }

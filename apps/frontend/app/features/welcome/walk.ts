@@ -4,6 +4,8 @@ import {
   canopy,
   bellRope,
   cats,
+  cherrySwing,
+  waterSlimes,
   emaRack,
   groundAt,
   hall,
@@ -91,11 +93,20 @@ export const blockers: Blocker[] = [
     (office.depth + 0.9) / 2,
   ),
   rect(storehouse.x, storehouse.z, 0.88, 0.9),
+  // Clearance for the seat throughout its arc.
+  rect(
+    cherrySwing.x,
+    cherrySwing.z,
+    cherrySwing.width / 2,
+    cherrySwing.depth / 2 + 0.2,
+  ),
   // The grassy mound and its ring of rocks.
   { shape: 'ellipse', x: mound.x, z: mound.z, rx: 1.95, rz: 1.8 },
   // Torii pillars at their plinths, stone lanterns at their bases.
   circle(-torii.half, torii.z, 0.2),
-  // Cats lying about the courtyard and the white cat's food bowl: she steps round them.
+  // Leave space for the slimes to squash as they land.
+  ...waterSlimes.map(({ x, z, r }) => circle(x, z, r * 1.15)),
+  // Cats lying about the courtyard and the white cat's food bowl.
   ...cats.map(({ x, z }) => circle(x, z, 0.16)),
   circle(2.7, 3.77, 0.1),
   circle(torii.half, torii.z, 0.2),

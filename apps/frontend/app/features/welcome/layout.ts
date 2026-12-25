@@ -1,6 +1,8 @@
 import { nearWater, onSummit } from './summit';
 /** The shrine court stays at zero above the valley floor. */
 export const valley = { floor: -30, bottom: -34, radius: 145 };
+// The small shrine looks across the saddle from the companion summit.
+export const hokora = { x: 20.98, y: -2.95, z: -4.16, yaw: -0.78, scale: 0.5 };
 export const lookout = { half: 1.85, end: -9.75 };
 export const terrace = { top: 0.72, front: -0.45, back: -7.85, half: 3.75 };
 export const hall = { x: 0, z: -3.95, floor: 1.42, width: 3.7, depth: 2.4 };
@@ -15,11 +17,22 @@ export const office = {
   width: 2.05,
   depth: 2.9,
 };
-export const mound = { x: -5.35, z: -4.45, top: 0.95 };
+export const mound = { x: -6.85, z: -4.45, top: 0.95 };
 export const sakuraTrees = [
   { x: mound.x + 0.1, z: mound.z + 0.05, y: mound.top, scale: 1.9 },
   { x: 4.95, z: 4.65, y: 0, scale: 0.78 },
 ];
+
+// Centre of the swing and spacing of its rope ties, in summit coordinates.
+export const cherrySwing = {
+  x: sakuraTrees[0]!.x + 2.22,
+  z: sakuraTrees[0]!.z - 0.24,
+  halfSpan: 0.4,
+  width: 1,
+  depth: 0.35,
+  seat: 0.58,
+  amplitude: 0.075,
+};
 
 /** Stone lanterns: `y` is where the flame sits. */
 export const lanterns = [
@@ -42,6 +55,13 @@ export const canopy = { half: 0.95, z: -1.46, top: 2.95 };
 export const bellRope = { x: 0, z: -0.84, top: 2.42, bottom: 1.05 };
 export const offeringBox = { x: 0, z: -1.52 };
 export const storehouse = { x: -5.0, z: -1.75 };
+
+// Grassy shelves on either side of the lily pond outlet.
+export const waterSlimes = [
+  { x: -9.65, z: 4.42, r: 0.18, yaw: 0.79, horns: false },
+  { x: -8.53, z: 4.85, r: 0.255, yaw: 0.42, horns: true },
+  { x: -6.68, z: 4.14, r: 0.21, yaw: 0.24, horns: false },
+];
 
 export type CatPose = 'sit' | 'loaf' | 'curl' | 'sprawl' | 'stretch';
 /** Shrine cats, each settled somewhere in its own pose; `yaw` 0 faces +z. */
@@ -128,6 +148,8 @@ export function isLawn(x: number, z: number) {
   if (!onSummit(x, z, 0.19) || nearWater(x, z, 0.21)) return false;
   if (z < terrace.front && Math.abs(x) < terrace.half + 0.05) return false;
   if (onGravel(x, z, 0.06)) return false;
+  if (waterSlimes.some((s) => Math.hypot(x - s.x, z - s.z) < s.r + 0.14))
+    return false;
   if (Math.abs(x) < path.half + 0.1 && z > path.start) return false;
   if (
     Math.abs(x - office.x) < office.width / 2 + 0.3 &&

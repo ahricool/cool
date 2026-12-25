@@ -1,7 +1,9 @@
 import type { LedgeLife } from './ledge';
+import { plungePool, poolRadius } from './stream';
 import { onSummit } from './summit';
 import * as THREE from 'three';
-import { cherryPetalStart } from './cherry';
+import { cherryPetalStart, createCherrySwing } from './cherry';
+import { createWaterSlimes } from './slimes';
 import { createBasinWater } from './basin';
 import type { Daylight } from './daylight';
 import {
@@ -468,7 +470,7 @@ function buildMotes(shared: SharedUniforms, count: number) {
 }
 
 /**
- * Fireflies over the court and mountain ledges at night: each wanders slowly near the
+ * Fireflies over the court, ledges and plunge pool: each wanders slowly near the
  * ground and flashes yellow-green every few seconds, a soft glow between.
  */
 function buildFireflies(
@@ -476,7 +478,13 @@ function buildFireflies(
   courtCount: number,
   ledges: THREE.Vector3[],
 ) {
-  const count = courtCount + ledges.length;
+  const poolAngles = [2.36, 0.76];
+  const count = courtCount + ledges.length + poolAngles.length;
+  // Keep the two pond lights and three courtyard lights first so daylight
+  // can skip drawing the rest of the swarm without rebuilding its geometry.
+  const dayCount = poolAngles.length + 3;
+  const activeByDay = new Float32Array(count);
+  activeByDay.fill(1, 0, dayCount);
   const random = seeded(77);
   const positions = new Float32Array(count * 3);
   const seeds = new Float32Array(count);
@@ -487,20 +495,37 @@ function buildFireflies(
       x = (random() - 0.5) * 11;
       z = -5.5 + random() * 11;
     } while (!canStand(x, z));
-    positions[i * 3] = x;
-    positions[i * 3 + 1] = groundAt(x, z) + 0.3 + random() * 0.8;
-    positions[i * 3 + 2] = z;
-    seeds[i] = random() * 100;
+    const index = poolAngles.length + i;
+    positions.set([x, groundAt(x, z) + 0.3 + random() * 0.8, z], index * 3);
+    seeds[index] = random() * 100;
   }
   ledges.forEach((p, i) => {
-    p.toArray(positions, (courtCount + i) * 3);
-    seeds[courtCount + i] = random() * 100;
+    const index = poolAngles.length + courtCount + i;
+    p.toArray(positions, index * 3);
+    seeds[index] = random() * 100;
+  });
+  poolAngles.forEach((angle, index) => {
+    const radius = poolRadius(plungePool, angle) - 0.48;
+    positions.set(
+      [
+        plungePool.x + Math.cos(angle) * radius,
+        plungePool.y + 0.7,
+        plungePool.z + Math.sin(angle) * radius,
+      ],
+      index * 3,
+    );
+    seeds[index] = random() * 100;
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute('seed', new THREE.BufferAttribute(seeds, 1));
+  geometry.setAttribute(
+    'activeByDay',
+    new THREE.BufferAttribute(activeByDay, 1),
+  );
   const uniforms = {
     time: shared.time,
+    dayGlow: { value: 0 },
     strength: { value: 0 },
     scale: { value: 1 },
   };
@@ -516,6 +541,9 @@ function buildFireflies(
         attribute float seed;
         uniform float time;
         uniform float scale;
+        attribute float activeByDay;
+        uniform float dayGlow;
+        uniform float strength;
         varying float glow;
         void main() {
           vec3 p = position;
@@ -531,24 +559,36 @@ function buildFireflies(
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           // Never shrinks below a few pixels, so they still read from afar.
           gl_PointSize = scale * max(120.0 + glow * 160.0, (6.0 + glow * 6.0) * -mv.z) / -mv.z;
+          glow *= max(strength, activeByDay * dayGlow);
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float strength;
         varying float glow;
         void main() {
           float d = length(gl_PointCoord - 0.5);
           // Bright core, soft halo.
-          float a = smoothstep(0.5, 0.0, d);
-          float core = smoothstep(0.12, 0.0, d);
+          float a = 1.0 - smoothstep(0.0, 0.5, d);
+          float core = 1.0 - smoothstep(0.0, 0.12, d);
           vec3 light = vec3(0.8, 1.0, 0.42) * (a * a * 0.5 + a * 0.35 + core * 1.5);
-          gl_FragColor = vec4(light * glow * strength, 1.0);
+          gl_FragColor = vec4(light * glow, 1.0);
         }`,
     }),
   );
   fireflies.name = 'fireflies';
   fireflies.frustumCulled = false;
-  return { fireflies, uniforms };
+  return {
+    fireflies,
+    setGlow(
+      light: Pick<Daylight, 'fireflies' | 'clearSky'>,
+      pixelRatio: number,
+    ) {
+      uniforms.strength.value = light.fireflies;
+      uniforms.scale.value = pixelRatio;
+      uniforms.dayGlow.value = light.clearSky * 0.56;
+      fireflies.visible = light.clearSky > 0.01;
+      geometry.setDrawRange(0, light.fireflies > 0 ? count : dayCount);
+    },
+  };
 }
 
 export function createGardenLife(
@@ -561,29 +601,36 @@ export function createGardenLife(
   root.name = 'welcome-life';
   const falling = buildPetals(mobile ? 36 : 72);
   const { motes, uniforms } = buildMotes(shared, mobile ? 26 : 48);
-  const night = buildFireflies(shared, mobile ? 6 : 10, ledges.fireflies);
+  const flies = buildFireflies(shared, mobile ? 6 : 10, ledges.fireflies);
   const basin = createBasinWater(shared, ramp);
+  const slimes = createWaterSlimes(shared);
+  const swing = createCherrySwing(shared, ramp);
   root.add(
     buildDangling(shared, ramp),
     buildGrass(shared, ramp, mobile ? 260 : 520, ledges.grass),
     falling.petals,
     motes,
-    night.fireflies,
+    flies.fireflies,
     basin.root,
+    slimes.root,
+    swing.root,
   );
   return {
     root,
     /** Spirit motes and fireflies, sized for the pixel ratio. */
-    setGlow(light: Pick<Daylight, 'motes' | 'fireflies'>, pixelRatio: number) {
+    setGlow(
+      light: Pick<Daylight, 'motes' | 'fireflies' | 'clearSky'>,
+      pixelRatio: number,
+    ) {
       uniforms.strength.value = light.motes;
       uniforms.scale.value = pixelRatio;
-      night.uniforms.strength.value = light.fireflies;
-      night.uniforms.scale.value = pixelRatio;
-      night.fireflies.visible = light.fireflies > 0.01;
+      flies.setGlow(light, pixelRatio);
     },
     update(time: number) {
       falling.update(time);
       basin.update(time);
+      slimes.update(time);
+      swing.update(time);
     },
   };
 }

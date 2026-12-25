@@ -6,10 +6,10 @@ import { brook } from './summit';
 // Rows are [centre x, surface y, z, half width].
 export const middlePool = { x: -8.55, y: -7.55, z: 8.13, r: 2.05, phase: 0.7 };
 export const plungePool = {
-  x: -10.66,
+  x: -12.6,
   y: valley.floor - 0.62,
-  z: 13.52,
-  r: 3.82,
+  z: 15.85,
+  r: 6.62,
   phase: 2.8,
 };
 

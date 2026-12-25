@@ -18,6 +18,7 @@ export const palette = {
   woodLight: 0xd3965c,
   woodDark: 0x6b4130,
   red: 0xe8483c,
+  swingRope: 0xff0827,
   redLight: 0xff7a5c,
   redDark: 0xbd3138,
   white: 0xfffaf0,
@@ -393,7 +394,11 @@ export class ToonBuilder {
       dangle,
     }: PartOptions = {},
   ) {
-    const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+    // Keep petal fans indexed. Ink hulls and other primitives still need
+    // separate triangle corners for their normals.
+    const keepIndex = !outline && blossoms.has(tone);
+    const piece =
+      geometry.index && !keepIndex ? geometry.toNonIndexed() : geometry.clone();
     geometry.dispose();
     for (const name of Object.keys(piece.attributes))
       if (name !== 'position' && name !== 'normal' && name !== 'cliffFace')
@@ -428,7 +433,9 @@ export class ToonBuilder {
           ? `${motion}|blossom`
           : motion;
     paint(piece, new THREE.Color(palette[tone]));
-    (this.fills.get(fill) ?? this.fills.set(fill, []).get(fill)!).push(piece);
+    // Three.js cannot merge indexed and unindexed geometry in one batch.
+    const key = piece.index ? fill + '|indexed' : fill;
+    (this.fills.get(key) ?? this.fills.set(key, []).get(key)!).push(piece);
     if (outline) {
       const hull = smoothNormals(piece);
       paint(hull, inkFor(tone));

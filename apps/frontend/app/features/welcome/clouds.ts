@@ -2,8 +2,74 @@ import * as THREE from 'three';
 import type { Daylight } from './daylight';
 import { seeded, type SharedUniforms } from './toon';
 
-// Sweep one continuous surface per bank. The uneven crests share a shallow
-// base and narrow towards the downwind end, even when viewed from above.
+function cloudPatches(scale = 1) {
+  const positions: number[] = [];
+  const profile: number[] = [];
+  const uv: number[] = [];
+  const indices: number[] = [];
+  const kinds: number[] = [];
+  function add(
+    x: number,
+    y: number,
+    z: number,
+    rx: number,
+    ry: number,
+    level: number,
+    phase: number,
+    kind: 'drifting' | 'fixed' | 'head' = 'drifting',
+  ) {
+    const start = positions.length / 3;
+    for (let j = 0; j < 4; j++) {
+      positions.push(x * scale, y * scale, z * scale);
+      profile.push(rx * scale, ry * scale, level, phase);
+      kinds.push(kind === 'drifting' ? 0 : kind === 'fixed' ? 1 : 2);
+    }
+    uv.push(-1, -1, 1, -1, 1, 1, -1, 1);
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  }
+  function build() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(positions, 3),
+    );
+    geo.setAttribute('profile', new THREE.Float32BufferAttribute(profile, 4));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setAttribute('kind', new THREE.Float32BufferAttribute(kinds, 1));
+    geo.setIndex(indices);
+    return geo;
+  }
+
+  return { add, build };
+}
+
+// A stationary cumulus with a pair of pointed ears above the far ridge.
+function catCloud(scale: number) {
+  const patches = cloudPatches(scale);
+  const random = seeded(489);
+  function tuft(x: number, y: number, rx: number, ry: number, level: number) {
+    patches.add(x, y, 0, rx, ry, level, random() * 200, 'fixed');
+  }
+  tuft(-1, -10, 21, 7, 0.25);
+  tuft(0, -6, 10, 9, 0.47);
+  tuft(-9, -8, 7, 6, 0.38);
+  tuft(8, -9, 8, 6, 0.32);
+  patches.add(0, 0, 0, 11, 8.4, 0.9, 37, 'head');
+  tuft(-3.5, -6.4, 6, 4.2, 0.55);
+  tuft(4, -7, 5, 4, 0.45);
+  tuft(-7, -7, 5, 4, 0.44);
+  tuft(1, -9, 8, 5, 0.32);
+  const geometry = patches.build();
+  // The shader expands each centre into a patch beyond its CPU bounds.
+  geometry.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(0, -6 * scale, 0),
+    32 * scale,
+  );
+  return geometry;
+}
+
+// Build each bank back to front. Each billow has a world-space centre for
+// parallax and a camera-facing patch for the soft, irregular silhouette.
 function cloudLayer(
   random: () => number,
   count: number,
@@ -12,108 +78,92 @@ function cloudLayer(
   relief: number,
   mobile: boolean,
 ) {
-  const positions: number[] = [];
-  const profile: number[] = [];
-  const indices: number[] = [];
-  const rings = mobile ? 40 : 60;
-  const sides = mobile ? 12 : 18;
+  const patches = cloudPatches();
   const tau = Math.PI * 2;
-  function bank(
-    angle: number,
-    distance: number,
-    y: number,
-    width: number,
-    height: number,
-  ) {
+  const high = altitude > 0;
+  for (let i = 0; i < count; i++) {
+    const angle = (tau * (i + random() * 0.72)) / count + 0.08;
     const c = Math.cos(angle),
       s = Math.sin(angle);
-    const phase = random() * tau;
-    const lean = random() * 0.32 - 0.16;
-    const peak = random() * 0.62 - 0.31;
-    const crests = Array.from({ length: 9 }, (_, i) => ({
-      at: i ? -0.85 + (i - 1 + random()) * 0.21 : peak,
-      span: i ? 0.12 + random() * 0.18 : 0.28 + random() * 0.16,
-      lift: i ? 0.25 + random() * 0.53 : 1,
-    }));
-    for (let j = 0; j <= rings; j++) {
-      const x = (2 * j) / rings - 1;
-      const taper = Math.sqrt(1 - x * x);
-      let crown = 0.18;
-      for (const crest of crests) {
-        const t = (x - crest.at) / crest.span;
-        crown = Math.max(crown, crest.lift * Math.sqrt(Math.max(0, 1 - t * t)));
-      }
-      const depth = width * (0.16 + crown * 0.16);
-      const start = positions.length / 3;
-      const tip = j === 0 || j === rings;
-      for (let i = 0; i < (tip ? 1 : sides); i++) {
-        const a = (i * tau) / sides;
-        const up = Math.sin(a);
-        const wave =
-          Math.sin(16 * x + phase + 3 * a) * 0.06 +
-          Math.sin(29 * x - 2 * a) * 0.035;
-        const along = width * (x + 0.064 * up * taper);
-        const across =
-          distance + width * x * lean + depth * (Math.cos(a) + wave) * taper;
-        const h =
-          (up * (up > 0 ? crown : 0.21) +
-            wave +
-            0.05 * Math.sin(x * 8 + phase)) *
-          taper;
-        positions.push(
-          c * across - s * along,
-          y + height * h,
-          s * across + c * along,
-        );
-        profile.push(x, h, phase, up);
-      }
-      // Close each end with a fan around a single tip.
-      if (j === 0) continue;
-      const prev = start - (j === 1 ? 1 : sides);
-      for (let i = 0; i < sides; i++) {
-        const next = (i + 1) % sides;
-        if (j === 1) indices.push(start + i, prev, start + next);
-        else if (j === rings) indices.push(prev + i, prev + next, start);
-        else
-          indices.push(
-            prev + i,
-            prev + next,
-            start + i,
-            start + i,
-            prev + next,
-            start + next,
-          );
-      }
+    const distance = radius + random() * 9;
+    const y = altitude + (random() - 0.5) * 8;
+    const width = 11 + random() * 10;
+    const height = width * relief * (0.75 + random() * 0.55);
+    const shape = seeded(Math.floor(random() * 1e7) + 1);
+    const peak = shape() * 0.68 - 0.34;
+    function puff(x: number, h: number, depth: number, rx: number, ry: number) {
+      const along = width * x;
+      const across = distance - width * depth;
+      patches.add(
+        c * across - s * along,
+        y + height * h,
+        s * across + c * along,
+        width * rx,
+        height * ry,
+        high ? 0.72 : h,
+        shape() * 200,
+      );
+    }
+
+    // Small, compact high clouds with continuous lobes rather than thin trails.
+    if (high) {
+      puff(0, 0, 0, 0.76, 0.25);
+      puff(peak * 0.64, 0.18, 0.03, 0.38, 0.36);
+      puff(-0.38, 0.08, 0.05, 0.27, 0.24);
+      puff(0.39, 0.08, 0.06, 0.29, 0.21);
+      continue;
+    }
+
+    puff(0, 0.1, -0.12, 1.13, 0.4);
+    puff(peak, 0.48, -0.08, 0.47, 0.62);
+    for (const side of [-1, 1]) {
+      const span = 1 - side * peak;
+      puff(peak + side * 0.16, 0.68 + shape() * 0.12, 0, 0.27, 0.32);
+      puff(
+        peak + side * span * 0.41,
+        0.32,
+        0.02,
+        span * 0.39,
+        0.25 + shape() * 0.27,
+      );
+      puff(
+        peak + side * span * 0.73,
+        0.16,
+        0.04,
+        span * 0.32,
+        0.2 + shape() * 0.14,
+      );
+      puff(side * 0.97, 0.09, 0.08, 0.2, 0.15);
+    }
+    // Smaller overlapping tufts catch the light across the face of the tower.
+    const tufts = mobile ? 8 : 14;
+    for (let j = 0; j < tufts; j++) {
+      const x = (shape() - 0.5) * 1.9;
+      const size = 0.09 + shape() * 0.16;
+      const h =
+        (1 - j / tufts) * Math.max(0.18, 0.65 - Math.abs(peak - x) * 0.57);
+      puff(x, h, 0.12 + (0.2 * j) / tufts, size, size * 1.1);
     }
   }
-  for (let i = 0; i < count; i++) {
-    const a = (tau * (i + random() * 0.72)) / count;
-    const distance = radius + random() * 9;
-    const y = altitude + (random() - 0.5) * 13;
-    const width = 7 + random() * 10;
-    const height = width * relief * (0.65 + random() * 0.65);
-    bank(a, distance, y, width, height);
-    // Thin fragments trail some of the larger clouds.
-    if (width > 11)
-      bank(
-        a + (width / distance) * 1.18,
-        distance + 2,
-        y - height * 0.14,
-        width * 0.38,
-        height * 0.25,
-      );
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('profile', new THREE.Float32BufferAttribute(profile, 4));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+  return patches.build();
 }
 
-const daylight = [0xb0d6f0, 0xffffff];
-const twilight = [0xb294c2, 0xffe4be];
-const moonlight = [0x293968, 0x8198d0];
+function cloudNoise() {
+  const random = seeded(823);
+  const data = new Uint8Array(256 * 256 * 4);
+  for (let i = 0; i < data.length; i++) data[i] = random() * 256;
+  const texture = new THREE.DataTexture(data, 256, 256);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+const daylight = [0x59a8e8, 0xeaffff];
+const twilight = [0xa58abf, 0xffe4be];
+const moonlight = [0x253464, 0x657fba];
 const overcast = [0x7688a8, 0xc5d4e2];
 
 export function createClouds(shared: SharedUniforms, mobile: boolean) {
@@ -122,76 +172,107 @@ export function createClouds(shared: SharedUniforms, mobile: boolean) {
   const shade = new THREE.Color(),
     light = new THREE.Color();
   const direction = new THREE.Vector3();
-  const uniforms = {
-    shade: { value: shade },
-    light: { value: light },
-    keyLight: { value: direction },
-    time: shared.time,
-  };
+  const noise = cloudNoise();
   const material = new THREE.ShaderMaterial({
     name: 'cloud',
-    uniforms,
+    uniforms: {
+      shade: { value: shade },
+      light: { value: light },
+      keyLight: { value: direction },
+      cloudNoise: { value: noise },
+      time: shared.time,
+    },
     transparent: true,
     depthWrite: false,
     vertexShader: /* glsl */ `
       uniform float time;
+      uniform vec3 keyLight;
       attribute vec4 profile;
+      attribute float kind;
+      varying vec2 local;
+      varying vec2 sun;
       varying vec4 form;
-      varying vec3 facing;
-      varying vec3 view;
       void main() {
-        form = profile;
-        vec3 p = position;
-        p.y += .36 * sin(time * .14 + form.z) + .12 * sin(form.x * 6. + time * .29 + form.z);
-        vec4 world = modelMatrix * vec4(p,1.);
-        view = cameraPosition - world.xyz;
-        facing = mat3(modelMatrix) * normal;
-        gl_Position = projectionMatrix * viewMatrix * world;
+        vec4 center = modelViewMatrix * vec4(position, 1.);
+        if (kind == 0.) center.y += .32 * sin(time * .14 + profile.w);
+        form = vec4(profile.z, profile.w, smoothstep(32., 51., length(center.xyz)), kind);
+        local = uv * 1.32;
+        sun = (mat3(viewMatrix) * keyLight).xy;
+        center.xy += local * profile.xy;
+        gl_Position = projectionMatrix * center;
       }`,
     fragmentShader: /* glsl */ `
       uniform vec3 shade;
       uniform vec3 light;
-      uniform vec3 keyLight;
+      uniform sampler2D cloudNoise;
+      varying vec2 local;
+      varying vec2 sun;
       varying vec4 form;
-      varying vec3 facing;
-      varying vec3 view;
       void main() {
-        vec3 n = normalize(facing);
-        float edge = 1. - clamp(dot(n,normalize(view)), 0., 1.);
-        float lit = dot(n,keyLight);
-        float height = smoothstep(-.22, .76, form.y);
-        float sun = smoothstep(-.22, .42, lit + .35 * height);
-        float silver = edge*edge * smoothstep(-.16,.32,form.y);
-        vec3 color = mix(shade,light,clamp(.12 + .51*height + .37*sun + .5*silver,0.,1.));
-        float alpha = smoothstep(32.,51.,length(view)) * (1.-smoothstep(.68,1.,abs(form.x)));
-        alpha *= mix(.5,.98,smoothstep(-.23,.22,form.y));
-        // Feather each local crest, including the smaller ones along the sides.
-        float crown = smoothstep(.68,.99,form.w);
-        float rim = smoothstep(.28,.95,edge) * smoothstep(.0,.35,form.w);
-        alpha *= (1. - crown) * (1. - rim);
-        gl_FragColor = vec4(color,alpha);
+        // Layer noise at different scales to erode the outline and dapple the light.
+        bool head = form.w > 1.5;
+        vec2 p = local * (head ? .026 : .012) + vec2(form.y, form.y * .73);
+        vec3 detail = texture2D(cloudNoise, p).rgb - .5;
+        detail += .55 * (texture2D(cloudNoise, p * 2.21).rgb - .5);
+        detail += .31 * (texture2D(cloudNoise, p * 5.32).rgb - .5);
+        detail += .17 * (texture2D(cloudNoise, p * 12.4).rgb - .5);
+        detail += .09 * (texture2D(cloudNoise, p * 28.5).rgb - .5);
+        vec2 q = local + detail.xy * .26;
+        float edge = 1. - length(q) + .16 * detail.z;
+        if (head) {
+          // Tilt just the head clockwise in view space. Account for the
+          // rectangular patch so the cheek keeps its round silhouette.
+          q = local + .08 * detail.xy;
+          const float tilt = radians(8.);
+          const vec2 aspect = vec2(11., 8.4);
+          q = mat2(cos(tilt), sin(tilt), -sin(tilt), cos(tilt)) * (q * aspect) / aspect;
+          float farSide = smoothstep(-.3, .3, q.x);
+          float cheek = 1. - length(vec2(q.x, (q.y + .13) / .84));
+          float drop = mix(1.07, 1.01, farSide) - q.y;
+          float x = abs(q.x) - mix(.73, .65, farSide);
+          float ear = min(.23 * drop - x, mix(.95, .83, farSide) * drop + x);
+          edge = max(cheek, min(ear, q.y - .12)) + .06 * detail.z;
+        }
+        float top = smoothstep(-.7, .6, q.y + .45 * detail.x);
+        float density = smoothstep(-.035, mix(.7, .075, top), edge);
+        if (head) density = smoothstep(-.028, mix(.22, .05, top), edge);
+        float altitude = smoothstep(-.15, .9, form.x + .32 * local.y);
+        // Let mist show through the base while holding a bright lip at the crest.
+        float alpha = density * form.z * mix(.25, .92, altitude) * mix(.42, 1., top);
+        float facing = dot(q, sun * .55 + vec2(0., .42));
+        float lit = smoothstep(-.3, .9, facing + .32 * detail.z + .15 * detail.x);
+        float lining = (1. - smoothstep(.0, .2, edge)) * lit;
+        float tone = .02 + .30 * altitude + .50 * lit + .18 * lining;
+        vec3 color = mix(shade, light, tone);
+        gl_FragColor = vec4(color, alpha);
         #include <colorspace_fragment>
       }`,
   });
+  material.addEventListener('dispose', () => noise.dispose());
   const random = seeded(77);
   const banks = new THREE.Mesh(
-    cloudLayer(random, mobile ? 10 : 14, 53, -12, 0.27, mobile),
+    cloudLayer(random, 9, 53, -15, 0.42, mobile),
     material,
   );
   const cumulus = new THREE.Mesh(
-    cloudLayer(random, mobile ? 8 : 12, 73, 7, 0.53, mobile),
+    // Start with a gap between the two tallest banks around the cat ears.
+    cloudLayer(random, 8, 73, -7.2, 0.81, mobile).rotateY(0.36),
     material,
   );
   const high = new THREE.Mesh(
-    cloudLayer(random, mobile ? 6 : 9, 86, 30, 0.37, mobile),
+    cloudLayer(random, 6, 86, 37, 0.84, mobile),
     material,
   );
+  const cat = new THREE.Mesh(catCloud(2), material);
+  cat.name = 'cat-cloud';
+  cat.position.set(-3, -0.6, -100);
+  cat.renderOrder = -4;
   // Each mesh encircles the camera. Its bounding centre cannot tell which
   // bank is farther away when sorting transparent layers during an orbit.
   high.renderOrder = -3;
   cumulus.renderOrder = -2;
   banks.renderOrder = -1;
-  root.add(high, cumulus, banks);
+  root.add(cat, high, cumulus, banks);
   const tint = new THREE.Color();
   return {
     root,
