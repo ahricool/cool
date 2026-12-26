@@ -60,6 +60,45 @@ export function panWelcomeCamera(
   target.y += dy;
   camera.position.y += dy;
   if (!forwardInput && !rightInput) return dy !== 0;
+  const step = (speed * dt) / Math.hypot(forwardInput, rightInput);
+  return (
+    translateHorizontal(
+      camera,
+      target,
+      forwardInput * step,
+      rightInput * step,
+    ) || dy !== 0
+  );
+}
+
+/** Drag the ground with the fingers, using the view height at the orbit target. */
+export function dragWelcomeCamera(
+  camera: THREE.PerspectiveCamera,
+  target: THREE.Vector3,
+  dx: number,
+  dy: number,
+  height: number,
+) {
+  if (height <= 0) return false;
+  const unitsPerPixel =
+    (2 *
+      camera.position.distanceTo(target) *
+      Math.tan(THREE.MathUtils.degToRad(camera.getEffectiveFOV()) / 2)) /
+    height;
+  return translateHorizontal(
+    camera,
+    target,
+    dy * unitsPerPixel,
+    -dx * unitsPerPixel,
+  );
+}
+
+function translateHorizontal(
+  camera: THREE.PerspectiveCamera,
+  target: THREE.Vector3,
+  forward: number,
+  right: number,
+) {
   panForward.subVectors(target, camera.position);
   panForward.y = 0;
   if (panForward.lengthSq() < 1e-6) {
@@ -72,14 +111,10 @@ export function panWelcomeCamera(
   // Right-handed XZ perpendicular: forward × +Y = (-fz, 0, fx).
   panRight.set(-panForward.z, 0, panForward.x);
 
-  const length = Math.hypot(forwardInput, rightInput);
-  const f = forwardInput / length;
-  const r = rightInput / length;
-
   panDelta
     .copy(panForward)
-    .multiplyScalar(f * speed * dt)
-    .addScaledVector(panRight, r * speed * dt);
+    .multiplyScalar(forward)
+    .addScaledVector(panRight, right);
 
   const nextX = THREE.MathUtils.clamp(
     target.x + panDelta.x,
@@ -93,7 +128,7 @@ export function panWelcomeCamera(
   );
   const dx = nextX - target.x;
   const dz = nextZ - target.z;
-  if (Math.abs(dx) < 1e-6 && Math.abs(dz) < 1e-6) return dy !== 0;
+  if (Math.abs(dx) < 1e-6 && Math.abs(dz) < 1e-6) return false;
   target.x = nextX;
   target.z = nextZ;
   camera.position.x += dx;
