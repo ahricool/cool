@@ -117,8 +117,8 @@ onBeforeUnmount(() => {
       role="img"
       :aria-label="
         english
-          ? 'A miniature shrine on a summer meadow where Sparkle walks in the courtyard. Drag to rotate, scroll or pinch to zoom.'
-          : '草坪上的神社微缩庭院，花火在前院散步。拖动旋转，滚轮或双指缩放。'
+          ? 'A miniature shrine on a summer meadow where Sparkle walks in the courtyard. Drag to rotate, drag with two fingers to pan, scroll or pinch to zoom.'
+          : '草坪上的神社微缩庭院，花火在前院散步。拖动旋转，双指同向拖动平移，滚轮或双指捏合缩放。'
       "
     />
     <nav

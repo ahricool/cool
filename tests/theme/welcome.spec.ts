@@ -425,3 +425,55 @@ test('the scene clock follows live changes to reduced motion', async ({
   await page.clock.fastForward(3000);
   await expect(slider).toHaveAttribute('aria-valuetext', '14:00');
 });
+
+test.describe('touch camera', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 740 } });
+
+  test('parallel drag pans, pinch zooms and one finger still rotates', async ({
+    page,
+    browserName,
+  }) => {
+    test.setTimeout(90000);
+    test.skip(
+      browserName !== 'chromium',
+      'Multi-touch input uses Chromium CDP',
+    );
+    await themeFixture(page);
+    await page.goto('/');
+    await sceneReady(page);
+    const canvas = page.locator('.welcome-canvas canvas');
+    const client = await page.context().newCDPSession(page);
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      ...xs: number[]
+    ) =>
+      client.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: xs.map((x, id) => ({ id, x, y: 400 })),
+      });
+
+    const initial = await canvas.screenshot();
+    await touch('touchStart', 100, 200);
+    await touch('touchMove', 150, 250);
+    await touch('touchEnd');
+    await expect
+      .poll(async () => (await canvas.screenshot()).equals(initial))
+      .toBe(false);
+
+    const panned = await canvas.screenshot();
+    await touch('touchStart', 150, 250);
+    await touch('touchMove', 100, 300);
+    await touch('touchEnd');
+    await expect
+      .poll(async () => (await canvas.screenshot()).equals(panned))
+      .toBe(false);
+
+    const zoomed = await canvas.screenshot();
+    await touch('touchStart', 150);
+    await touch('touchMove', 210);
+    await touch('touchEnd');
+    await expect
+      .poll(async () => (await canvas.screenshot()).equals(zoomed))
+      .toBe(false);
+  });
+});

@@ -15,6 +15,7 @@ import { createSnow } from './snow';
 import type { SparkleModel } from './sparkle-model';
 import { createSparkle } from './sparkle';
 import { createSky } from './sky';
+import { createTwoFingerGesture } from './two-finger';
 import { canStand, surfaceAt } from './walk';
 import { createRamp, createSharedUniforms } from './toon';
 
@@ -83,6 +84,7 @@ export function mountWelcomeWorld(
   controls.target.copy(welcomeFocus);
   controls.saveState();
   controls.enablePan = false;
+  const gesture = createTwoFingerGesture(camera, controls);
   Object.assign(controls, welcomeCameraLimits);
   controls.enableDamping = false;
   controls.rotateSpeed = 0.55;
@@ -115,6 +117,12 @@ export function mountWelcomeWorld(
     renderer.domElement.removeEventListener('webglcontextlost', contextLost);
     renderer.domElement.removeEventListener('pointerdown', pointerDown);
     renderer.domElement.removeEventListener('pointerup', pointerUp);
+    renderer.domElement.removeEventListener('pointermove', pointerMove);
+    renderer.domElement.removeEventListener('pointercancel', pointerCancel);
+    renderer.domElement.removeEventListener(
+      'lostpointercapture',
+      pointerCancel,
+    );
     controls.removeEventListener('change', requestRender);
     controls.dispose();
     const geometries = new Set<THREE.BufferGeometry>(),
@@ -344,6 +352,7 @@ export function mountWelcomeWorld(
     const rawDt = last > 0 ? Math.min((now - last) / 1000, 0.1) : 1 / 60;
     const dt = reducedMotion.matches ? 0 : rawDt;
     last = now;
+    if (gesture.flush(viewportHeight)) requestRender();
     if (pressedKeys.size || tappedKeys.size) {
       const forwardInput = (held('w') ? 1 : 0) - (held('s') ? 1 : 0);
       const rightInput = (held('d') ? 1 : 0) - (held('a') ? 1 : 0);
@@ -429,11 +438,21 @@ export function mountWelcomeWorld(
   let ground: THREE.Mesh[] = [];
   let press: { x: number; y: number; at: number } | undefined;
   function pointerDown(event: PointerEvent) {
+    if (event.pointerType === 'touch') gesture.start(event);
     press = event.isPrimary
       ? { x: event.clientX, y: event.clientY, at: performance.now() }
       : undefined;
   }
+  function pointerMove(event: PointerEvent) {
+    if (gesture.move(event)) requestRender();
+  }
+  function pointerCancel(event: PointerEvent) {
+    gesture.end(event.pointerId);
+    press = undefined;
+  }
   function pointerUp(event: PointerEvent) {
+    gesture.flush(viewportHeight, true);
+    gesture.end(event.pointerId);
     const start = press;
     press = undefined;
     if (
@@ -528,6 +547,9 @@ export function mountWelcomeWorld(
     renderer.domElement.addEventListener('webglcontextlost', contextLost);
     renderer.domElement.addEventListener('pointerdown', pointerDown);
     renderer.domElement.addEventListener('pointerup', pointerUp);
+    renderer.domElement.addEventListener('pointermove', pointerMove);
+    renderer.domElement.addEventListener('pointercancel', pointerCancel);
+    renderer.domElement.addEventListener('lostpointercapture', pointerCancel);
     // A missing optional character model leaves the garden usable.
     import('./sparkle-model')
       .then(({ loadSparkleModel }) => loadSparkleModel(shared, ramp))
