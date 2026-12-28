@@ -25,14 +25,10 @@ for (const width of [1440, 390]) {
         );
         await page.setViewportSize({ width, height: 900 });
         await themeFixture(page);
-        await page.context().addCookies([
-          { name: 'cool_theme', value: mode, url: 'http://127.0.0.1:43871' },
-          {
-            name: 'cool_admin_theme',
-            value: mode,
-            url: 'http://127.0.0.1:43871',
-          },
-        ]);
+        await page.addInitScript((mode) => {
+          localStorage.setItem('cool_theme', mode);
+          localStorage.setItem('cool_admin_theme', mode);
+        }, mode);
         await page.addInitScript(() => {
           Math.random = () => 0.314159;
         });
@@ -65,14 +61,10 @@ for (const width of [1440, 390]) {
       );
       await page.setViewportSize({ width, height: 900 });
       await themeFixture(page, { themeId: 'ury' });
-      await page.context().addCookies([
-        { name: 'cool_theme', value: mode, url: 'http://127.0.0.1:43871' },
-        {
-          name: 'cool_admin_theme',
-          value: mode,
-          url: 'http://127.0.0.1:43871',
-        },
-      ]);
+      await page.addInitScript((mode) => {
+        localStorage.setItem('cool_theme', mode);
+        localStorage.setItem('cool_admin_theme', mode);
+      }, mode);
       await page.addInitScript(() => {
         Math.random = () => 0.314159;
       });

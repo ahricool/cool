@@ -12,7 +12,6 @@ import AdminAccountMenu from '~/features/admin/components/AdminAccountMenu.vue';
 import { publicUrl } from '~/features/admin/publicUrl';
 const { t } = useCoolI18n();
 const route = useRoute();
-const dark = useCoolTheme('admin');
 const router = useRouter();
 const blogUrl = computed(() => publicUrl());
 provide('admin-active-menu', ref<string | null>(null));
@@ -70,7 +69,7 @@ useHead(() => ({
         </div>
       </header>
       <main class="workspace"><slot /></main>
-      <ThemeToggle floating :dark="dark" @toggle-theme="dark = !dark" />
+      <ThemeToggle />
     </div>
     <!-- A faint band of the blog's pattern, beneath the workspace, keeps the brand. -->
     <SakuraPattern class="admin-pattern" shape="dot" seed="admin" />

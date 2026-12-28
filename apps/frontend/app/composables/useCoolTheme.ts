@@ -1,37 +1,32 @@
-/** Palette is a preference within a theme, independent from the site's theme ID. */
-export function useCoolTheme(surface: 'blog' | 'admin' = 'blog') {
-  const legacy = useCookie<string>('cool_theme');
-  const preference = useReaderPalette(
-    surface === 'admin' ? 'cool_admin_theme' : 'cool_theme',
-    legacy.value ?? 'light',
-  );
-  const dark = computed({
-    get: () => preference.value === 'dark',
-    set: (value: boolean) => {
-      preference.value = value ? 'dark' : 'light';
-    },
-  });
-  return dark;
-}
-import type { ComputedRef } from 'vue';
-import type { SiteTheme } from '../themes/types';
-import { resolveSiteTheme, resolveThemeColorMode } from '../themes/registry';
+import type { ColorMode } from '../themes/types';
 
-/** Preserve the reader's preference while exposing only the active theme's supported mode. */
-export function usePublicColorMode(
-  theme: ComputedRef<Pick<SiteTheme, 'colorModes'>> = computed(() =>
-    resolveSiteTheme(useSiteStore().site.appearance.themeId),
-  ),
-) {
-  const preferred = useCoolTheme();
-  const canToggle = computed(() => theme.value.colorModes.length > 1);
-  const dark = computed({
-    get: () =>
-      resolveThemeColorMode(theme.value, preferred.value ? 'dark' : 'light') ===
-      'dark',
-    set: (value: boolean) => {
-      if (canToggle.value) preferred.value = value;
-    },
-  });
-  return { dark, canToggle };
+export const adminPaletteKey = 'cool_admin_theme';
+
+export function useSystemColorMode() {
+  const query = window.matchMedia('(prefers-color-scheme: dark)');
+  const mode = ref<ColorMode>(query.matches ? 'dark' : 'light');
+  function update() {
+    mode.value = query.matches ? 'dark' : 'light';
+  }
+  query.addEventListener('change', update);
+  onScopeDispose(() => query.removeEventListener('change', update));
+  return mode;
+}
+
+const nextMode = { system: 'light', light: 'dark', dark: 'system' } as const;
+const names = { system: '跟随系统', light: '浅色', dark: '深色' };
+
+export function useCoolTheme(storageKey: string) {
+  const mode = useReaderPalette(storageKey);
+  const { t } = useCoolI18n();
+  const label = computed(() =>
+    t('当前为{current}，切换到{next}', {
+      current: t(names[mode.value]),
+      next: t(names[nextMode[mode.value]]),
+    }),
+  );
+  function cycle() {
+    mode.value = nextMode[mode.value];
+  }
+  return { mode, label, cycle };
 }

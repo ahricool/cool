@@ -4,7 +4,6 @@ import { computed, effectScope, nextTick, ref, shallowRef, watch } from 'vue';
 import { useTimelineAutoload } from '../../apps/frontend/app/composables/useTimelineAutoload';
 import { useTimeline } from '../../apps/frontend/app/composables/useTimeline';
 import { useReaderPalette } from '../../apps/frontend/app/composables/useReaderPalette';
-import { useCoolTheme } from '../../apps/frontend/app/composables/useCoolTheme';
 
 function install(mocks: Record<string, unknown>) {
   const target = globalThis as unknown as Record<string, unknown>;
@@ -184,48 +183,43 @@ test('timeline keeps the latest language and rejects completion after unmount', 
   );
 });
 
-test('reader palette state shares a namespace but isolates Ury from public and Admin modes', async (t) => {
+test('reader palettes share a key, ignore invalid values and tolerate blocked storage', (t) => {
   const states = new Map<string, ReturnType<typeof ref>>();
-  const cookies = new Map<string, ReturnType<typeof ref>>([
-    ['cool_theme', ref('dark')],
-    ['cool_admin_theme', ref('light')],
+  const saved = new Map([
+    ['blog', 'invalid'],
+    ['admin', 'dark'],
   ]);
   const restore = install({
     computed,
-    watch,
-    useReaderPalette,
-    useCookie: (key: string) => {
-      if (!cookies.has(key)) cookies.set(key, ref(null));
-      return cookies.get(key);
+    window: {
+      localStorage: {
+        getItem: (key: string) => saved.get(key),
+        setItem: (key: string, value: string) => saved.set(key, value),
+      },
     },
     useState: (key: string, initial: () => unknown) => {
       if (!states.has(key)) states.set(key, ref(initial()));
       return states.get(key);
     },
   });
-  const scope = effectScope();
-  t.after(() => {
-    scope.stop();
-    restore();
+  t.after(restore);
+  const blog = useReaderPalette('blog');
+  const other = useReaderPalette('blog');
+  const admin = useReaderPalette('admin');
+  assert.equal(blog.value, 'system');
+  assert.equal(saved.get('blog'), 'invalid');
+  blog.value = 'light';
+  assert.equal(other.value, 'light');
+  assert.equal(saved.get('blog'), 'light');
+  assert.equal(admin.value, 'dark');
+  assert.equal(saved.get('admin'), 'dark');
+  Object.defineProperty(window, 'localStorage', {
+    get() {
+      throw new Error('Storage blocked');
+    },
   });
-  const value = scope.run(() => ({
-    blog: useCoolTheme(),
-    admin: useCoolTheme('admin'),
-    other: useReaderPalette('cool_other_palette'),
-    secondOther: useReaderPalette('cool_other_palette'),
-  }))!;
-  assert.equal(value.blog.value, true);
-  assert.equal(value.admin.value, false);
-  value.other.value = 'dark';
-  await nextTick();
-  assert.equal(value.secondOther.value, 'dark');
-  assert.equal(cookies.get('cool_other_palette')!.value, 'dark');
-  assert.equal(cookies.get('cool_theme')!.value, 'dark');
-  assert.equal(cookies.get('cool_admin_theme')!.value, 'light');
-  value.other.value = null;
-  await nextTick();
-  assert.equal(cookies.get('cool_other_palette')!.value, null);
-  value.blog.value = false;
-  await nextTick();
-  assert.equal(cookies.get('cool_theme')!.value, 'light');
+  const blocked = useReaderPalette('blocked');
+  assert.equal(blocked.value, 'system');
+  blocked.value = 'dark';
+  assert.equal(blocked.value, 'dark');
 });

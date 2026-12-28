@@ -8,7 +8,6 @@ import { readingShellKey } from '~/themes/sakura/utils/reading-shell';
 const { t } = useCoolI18n();
 const store = useSiteStore();
 const {
-  dark,
   canToggle,
   scrollProgress,
   hasBanner,
@@ -49,11 +48,6 @@ useHead(() => ({ title: store.site.title }));
       <slot />
     </main>
   </section>
-  <ThemeToggle
-    v-if="canToggle"
-    floating
-    :dark="dark"
-    @toggle-theme="dark = !dark"
-  />
+  <ThemeToggle v-if="canToggle" />
   <SiteFooter />
 </template>

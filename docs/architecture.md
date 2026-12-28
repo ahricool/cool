@@ -122,7 +122,7 @@ Sakura 公共导航与 Admin 导航各自拥有 navigation.css，独立非交互
 
 顶部搜索与 Admin 共用 ReadingIcon 轻量 SVG：20px / 24 viewBox、2.4px currentColor 圆角描边，无额外图标依赖。未使用的归档/分类图标移除。图标 aria-hidden 且不可聚焦，菜单文字承担名称，既有 active/hover/键盘焦点反馈保留。
 
-公开页所有宽度仅有左侧 Logo 返回首页和右侧关于我/搜索；抽屉及其焦点/滚动锁代码已删除。Admin 去掉面包屑，所有分辨率始终保留固定侧栏，窄屏压缩宽度与留白。useCoolTheme 用一年期 cool_theme cookie 保存全站明暗选择，Admin theme.css 将 Element Plus 状态映射到共享语义色，公共搜索与 Admin 主按钮随主题变化。
+公开页所有宽度仅有左侧 Logo 返回首页和右侧关于我/搜索；抽屉及其焦点/滚动锁代码已删除。Admin 去掉面包屑，所有分辨率始终保留固定侧栏，窄屏压缩宽度与留白。Sakura 与 Admin 默认实时跟随系统明暗，手动选择分别存入 localStorage 的 `cool_theme` 和 `cool_admin_theme`，Admin theme.css 将 Element Plus 状态映射到共享语义色，公共搜索与 Admin 主按钮随主题变化。
 
 site.appearance.fontSize 保存 80–150 的整数字体大小比例，默认 100；外观设置以步长 5 调整并可恢复默认。根 --sakura-font-scale 缩放文字，图标与点击区域保持尺寸；移动搜索文字至少 16px。默认图片预览不显示无效移除操作，自定义上传仍可移除并恢复缺省图案/首页照片。Sakura 页脚显示站名和静态爱心。
 

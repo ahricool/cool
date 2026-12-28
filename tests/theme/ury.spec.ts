@@ -196,10 +196,14 @@ test('Ury settings save/reload independently, while an unsaved choice never appl
   await expect(page.locator('body')).toHaveCSS('font-size', '24px');
 });
 
-test('Ury follows the device light/dark setting and never sets or reads palette cookies', async ({
+test('Ury ignores saved manual palettes and leaves legacy cookies untouched', async ({
   page,
 }) => {
   await themeFixture(page, { themeId: 'ury' });
+  await page.addInitScript(() => {
+    localStorage.setItem('cool_theme', 'light');
+    localStorage.setItem('cool_admin_theme', 'light');
+  });
   await page.context().addCookies([
     { name: 'cool_theme', value: 'light', url: origin },
     { name: 'cool_admin_theme', value: 'dark', url: origin },
@@ -226,7 +230,10 @@ test('Ury follows the device light/dark setting and never sets or reads palette 
     'dark',
   );
   await spa(page, '/admin/settings');
-  await expect(page.locator('html')).toHaveClass('dark');
+  await expect(page.locator('.floating-theme')).toHaveAccessibleName(
+    /当前为浅色/,
+  );
+  await expect(page.locator('html')).not.toHaveClass('dark');
 });
 
 for (const width of [1440, 390])

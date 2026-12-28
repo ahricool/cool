@@ -136,7 +136,7 @@ test('themes resolve only their owned settings without mutating saved profiles',
     ),
     resolved,
   );
-  assert.equal(ury.readerCookie, undefined);
+  assert.equal(ury.readerStorageKey, undefined);
   assert.deepEqual(saved, before);
 });
 

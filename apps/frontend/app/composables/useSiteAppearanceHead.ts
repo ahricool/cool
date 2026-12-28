@@ -8,7 +8,8 @@ import {
 /** Both Nuxt roots establish the active surface; CSS remains isolated after SPA navigation. */
 export function useSiteAppearanceHead() {
   const route = useRoute();
-  const adminDark = useCoolTheme('admin');
+  const systemMode = useSystemColorMode();
+  const adminMode = useResolvedPalette(adminPaletteKey, systemMode);
   const pinia = useNuxtApp().$pinia;
   const store = pinia ? useSiteStore(pinia) : undefined;
   const appearance = computed(
@@ -18,22 +19,22 @@ export function useSiteAppearanceHead() {
   const isWelcome = computed(() => route.path === '/');
   const isAdmin = computed(() => /^\/admin(?:\/|$)/.test(route.path));
   const theme = computed(() => resolveSiteTheme(appearance.value.themeId));
-  const cookies = siteThemes.flatMap(({ appearance }) =>
-    appearance.readerCookie ? [appearance.readerCookie] : [],
+  const keys = siteThemes.flatMap(({ appearance }) =>
+    appearance.readerStorageKey ? [appearance.readerStorageKey] : [],
   );
   const preferences = Object.fromEntries(
-    [...new Set(cookies)].map((cookie) => [cookie, useReaderPalette(cookie)]),
+    [...new Set(keys)].map((key) => [key, useResolvedPalette(key, systemMode)]),
   );
   const publicAppearance = computed(() => {
-    const cookie = theme.value.appearance.readerCookie;
+    const key = theme.value.appearance.readerStorageKey;
     return theme.value.appearance.resolve(
       appearance.value,
-      cookie ? preferences[cookie]!.value : null,
+      key ? preferences[key]!.value : null,
     );
   });
   const dark = computed(() =>
     isAdmin.value
-      ? adminDark.value
+      ? adminMode.value === 'dark'
       : resolveThemeColorMode(
           theme.value,
           publicAppearance.value.palette === 'dark' ? 'dark' : 'light',

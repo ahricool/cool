@@ -1,6 +1,11 @@
+import { resolveSiteTheme } from '../../registry';
+
 /** Keeps the reading header in sync with the active page banner. */
 export function useReadingShell() {
-  const { dark, canToggle } = usePublicColorMode();
+  const store = useSiteStore();
+  const canToggle = computed(
+    () => resolveSiteTheme(store.site.appearance.themeId).colorModes.length > 1,
+  );
   const banner = shallowRef<HTMLElement>();
   const illustration = shallowRef<Readonly<Ref<boolean>>>();
   const hasIllustration = computed(() => illustration.value?.value ?? false);
@@ -56,7 +61,6 @@ export function useReadingShell() {
     });
   });
   return {
-    dark,
     canToggle,
     scrollProgress,
     hasBanner,

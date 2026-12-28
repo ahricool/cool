@@ -183,14 +183,18 @@ test('populated reading pages remain usable on desktop and mobile in both palett
     await page.setViewportSize({ width: width!, height: height! });
     await page.goto(blog + '/home');
     await expect(page.locator('.hero-brand')).toBeVisible();
-    if ((await page.locator('html').getAttribute('class'))?.includes('dark'))
-      await page.getByRole('button', { name: '切换浅色', exact: true }).click();
+    if (await page.getByRole('button', { name: /切换到跟随系统/ }).isVisible())
+      await page.getByRole('button', { name: /切换到跟随系统/ }).click();
+    await page.getByRole('button', { name: /切换到浅色/ }).click();
     await expect(page.getByText('Hello, 梦桜', { exact: true })).toHaveCount(0);
     await page
       .locator('.site-footer')
       .getByRole('button', { name: 'English', exact: true })
       .click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.locator('.floating-theme')).toHaveAccessibleName(
+      'Currently using light mode. Switch to dark mode',
+    );
     await expect(page.getByText('Hello, 梦桜', { exact: true })).toHaveCount(0);
     await page
       .locator('.site-footer')
@@ -199,7 +203,7 @@ test('populated reading pages remain usable on desktop and mobile in both palett
     await expect(page.locator('.story-title')).toHaveCount(2);
     await noOverflow(page);
     await capture(page, info, `home-${width}-light.png`);
-    await page.getByRole('button', { name: '切换深色', exact: true }).click();
+    await page.getByRole('button', { name: /切换到深色/ }).click();
     await capture(page, info, `home-${width}-dark.png`);
     await page.reload();
     await expect(page.locator('html')).toHaveClass(/dark/);

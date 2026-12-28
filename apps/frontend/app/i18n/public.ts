@@ -22,8 +22,11 @@ export const publicMessages: Record<string, string> = {
   移动端菜单: 'Mobile menu',
   关闭菜单: 'Close menu',
   移动端导航: 'Mobile navigation',
-  切换浅色: 'Switch to light mode',
-  切换深色: 'Switch to dark mode',
+  跟随系统: 'system mode',
+  浅色: 'light mode',
+  深色: 'dark mode',
+  '当前为{current}，切换到{next}':
+    'Currently using {current}. Switch to {next}',
   网站配置加载失败: 'Unable to load site settings',
   重试: 'Try again',
   '正在加载…': 'Loading…',

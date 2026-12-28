@@ -177,7 +177,88 @@ test('an unsaved Admin choice does not affect public content; save persists with
   ).toBe(true);
 });
 
-test('Ury follows the device while Admin keeps its own color mode cookie', async ({
+test('Sakura follows live system changes until an explicit override and persists all three modes', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  await page
+    .context()
+    .addCookies([
+      { name: 'cool_theme', value: 'light', url: 'http://127.0.0.1:43871' },
+    ]);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto('/home');
+  const root = page.locator('html');
+  const toggle = page.locator('.floating-theme');
+  const saved = () => page.evaluate(() => localStorage.getItem('cool_theme'));
+  await expect(toggle).toHaveAccessibleName('当前为跟随系统，切换到浅色');
+  await expect(toggle.locator('rect')).toBeVisible();
+  await expect(root).toHaveClass('dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(root).not.toHaveClass('dark');
+  expect(await saved()).toBeNull();
+  await toggle.click();
+  await expect(toggle).toHaveAccessibleName('当前为浅色，切换到深色');
+  await expect(toggle.locator('circle')).toBeVisible();
+  expect(await saved()).toBe('light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.reload();
+  await expect(toggle).toHaveAccessibleName('当前为浅色，切换到深色');
+  await expect(root).not.toHaveClass('dark');
+  await toggle.press('Enter');
+  await expect(toggle).toHaveAccessibleName('当前为深色，切换到跟随系统');
+  await expect(toggle.locator('svg > path')).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(root).toHaveClass('dark');
+  expect(await saved()).toBe('dark');
+  await spa(page, '/admin/settings');
+  await expect(toggle).toHaveAccessibleName('当前为跟随系统，切换到浅色');
+  await expect(root).not.toHaveClass('dark');
+  await spa(page, '/home');
+  await expect(root).toHaveClass('dark');
+  await toggle.click();
+  await expect(root).not.toHaveClass('dark');
+  expect(await saved()).toBe('system');
+  await page.reload();
+  await expect(toggle).toHaveAccessibleName('当前为跟随系统，切换到浅色');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(root).toHaveClass('dark');
+  expect(await saved()).toBe('system');
+});
+
+test('open tabs pick up overrides and return to their own system color without rewriting storage', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage();
+  await themeFixture(page);
+  await themeFixture(other);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await other.emulateMedia({ colorScheme: 'dark' });
+  await Promise.all([page.goto('/home'), other.goto('/home')]);
+  const toggle = page.locator('.floating-theme');
+  const otherToggle = other.locator('.floating-theme');
+  await expect(otherToggle).toHaveAccessibleName(/当前为跟随系统/);
+  await expect(other.locator('html')).toHaveClass('dark');
+  await toggle.click();
+  await expect(otherToggle).toHaveAccessibleName(/当前为浅色/);
+  await expect(other.locator('html')).not.toHaveClass('dark');
+  await otherToggle.click();
+  await expect(page.locator('html')).toHaveClass('dark');
+  await toggle.click();
+  await expect(otherToggle).toHaveAccessibleName(/当前为跟随系统/);
+  await expect(page.locator('html')).not.toHaveClass('dark');
+  await expect(other.locator('html')).toHaveClass('dark');
+  await otherToggle.click();
+  await expect(toggle).toHaveAccessibleName(/当前为浅色/);
+  await other.evaluate(() => localStorage.removeItem('cool_theme'));
+  await expect(toggle).toHaveAccessibleName(/当前为跟随系统/);
+  expect(
+    await page.evaluate(() => localStorage.getItem('cool_theme')),
+  ).toBeNull();
+});
+
+test('Ury follows the device while Admin keeps its own color mode', async ({
   page,
 }) => {
   await themeFixture(page, { themeId: 'ury' });
@@ -192,11 +273,13 @@ test('Ury follows the device while Admin keeps its own color mode cookie', async
   await expect(page.locator('select')).toHaveCount(0);
   await expect(page.locator('.ury-masthead')).toBeVisible();
   await spa(page, '/admin/settings');
+  await expect(page.locator('html')).toHaveClass('dark');
+  await page.getByRole('button', { name: /切换到浅色/ }).click();
   await expect(page.locator('body')).toHaveCSS(
     'background-color',
     'rgb(255, 255, 255)',
   );
-  await page.getByRole('button', { name: '切换深色', exact: true }).click();
+  await page.getByRole('button', { name: /切换到深色/ }).click();
   await expect(page.locator('html')).toHaveClass('dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await spa(page, '/home');
@@ -213,8 +296,11 @@ test('Ury follows the device while Admin keeps its own color mode cookie', async
     false,
   );
   expect(
-    cookies.find((cookie) => cookie.name === 'cool_admin_theme')?.value,
+    await page.evaluate(() => localStorage.getItem('cool_admin_theme')),
   ).toBe('dark');
+  expect(
+    await page.evaluate(() => localStorage.getItem('cool_theme')),
+  ).toBeNull();
 });
 
 test('missing, unknown and retired IDs fall back without writes; Admin offers only supported themes', async ({
@@ -470,19 +556,7 @@ for (const themeId of ['default', 'ury'] as const) {
             fontSize,
           };
         }
-        // Sakura reads its reader cookie; Ury follows the device.
-        if (themeId === 'default')
-          await page.context().addCookies([
-            {
-              name: 'cool_theme',
-              value: mode,
-              url: 'http://127.0.0.1:43871',
-            },
-          ]);
-        else
-          await page.emulateMedia({
-            colorScheme: mode as 'light' | 'dark',
-          });
+        await page.emulateMedia({ colorScheme: mode as 'light' | 'dark' });
         await page.goto('/posts/fixture-post');
         await surface(page, themeId);
         await expect(

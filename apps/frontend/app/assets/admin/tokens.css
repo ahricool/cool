@@ -1,5 +1,6 @@
 /* Fixed Admin palette; public themes do not change these values. */
 :root {
+  color-scheme: light;
   --sakura-font-scale: var(--site-font-scale, 1);
   --navigation-blur-radius: 18px;
   --navigation-header-height: 64px;
@@ -56,6 +57,7 @@
 }
 
 :root.dark {
+  color-scheme: dark;
   --sakura-button-primary: #b52e63;
   --sakura-button-hover: #c7366b;
   --sakura-button-active: #a22454;
