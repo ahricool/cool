@@ -162,7 +162,7 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
             float halo = pow(max(m, 0.0), 1500.0) * 0.18 + pow(max(m, 0.0), 120.0) * 0.05;
             vec3 moonGlow = vec3(0.75, 0.8, 1.0) * halo * moonShown * (.5 + .5 * moonLight.z);
             color += moonGlow;
-            if (disc > 0.) {
+            if (disc > 0. && moonShown > 0.) {
               vec3 east = normalize(cross(moon, vec3(0.,1.,0.)));
               vec3 up = cross(east, moon);
               vec2 xy = vec2(dot(d, east), dot(d, up)) / (.019 * moonScale);
@@ -171,7 +171,9 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
               float luma = dot(starlessSky, vec3(.2126, .7152, .0722));
               vec3 darkSide = .8 * mix(starlessSky, vec3(luma), .18);
               vec3 face = mix(darkSide, vec3(.86,.82,.7) + moonGlow, lit);
-              color = mix(color, face, disc * moonShown);
+              // Clouds fade the moon into the bare sky, never into the stars.
+              vec3 veiledFace = mix(starlessSky + moonGlow, face, moonShown);
+              color = mix(color, veiledFace, disc);
             }
           }
           gl_FragColor = vec4(color, 1.0);
