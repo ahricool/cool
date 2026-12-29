@@ -562,44 +562,36 @@ test('only three courtyard and two pool fireflies draw by day, with rain shelter
   }
 });
 
-test('the eight-hour moon cycle keeps a crescent and holds full for four hours', () => {
+test('the full moon is independent of the real clock and fades with cloud cover', (t) => {
   const sky = createSky(createSharedUniforms(), true);
   const dome = sky.root.children[0] as THREE.Mesh<
     THREE.BufferGeometry,
     THREE.ShaderMaterial
   >;
-  const light = dome.material.uniforms.moonLight!.value as THREE.Vector3;
-  const hourMs = 3_600_000;
+  const { uniforms } = dome.material;
   try {
-    for (const hour of [0, 12, 23]) {
-      const state = daylightAt(hour);
-      for (const [elapsed, x, y, z] of [
-        [0, 0, -Math.SQRT1_2, -Math.SQRT1_2],
-        [1, 1, 0, 0],
-        [2, 0, 0, 1],
-        [4, 0, 0, 1],
-        [6, 0, 0, 1],
-        [7, -1, 0, 0],
-        [8, 0, -Math.SQRT1_2, -Math.SQRT1_2],
-        [9, 1, 0, 0],
-      ] as const) {
-        sky.setDaylight(state, elapsed * hourMs);
-        assert.ok(light.distanceTo(new THREE.Vector3(x, y, z)) < 1e-6);
+    // At a fixed scene hour even a different real date must give the same sky.
+    let now = 0;
+    t.mock.method(Date, 'now', () => now);
+    sky.setDaylight(daylightAt(0));
+    sky.update(0, 0, 1);
+    const midnight = THREE.UniformsUtils.clone(uniforms);
+    now = (15 * 24 + 4) * 3_600_000;
+    sky.setDaylight(daylightAt(0));
+    sky.update(0, 0, 1);
+    assert.deepEqual(uniforms, midnight);
+
+    for (const hour of [19, 22, 0, 2, 5, 24]) {
+      for (const cloud of [0, 0.5, 1]) {
+        const state = daylightAt(hour, cloud);
+        sky.setDaylight(state);
+        sky.update(0, hour, state.clearSky);
+        assert.equal(uniforms.moonShown!.value, 1 - cloud);
       }
     }
-    // Sample minute midpoints across the wrap as well as the full-moon plateau.
-    const noon = daylightAt(12);
-    let fullMinutes = 0;
-    sky.setDaylight(noon, 8 * hourMs - 30_000);
-    const previous = light.clone();
-    for (let minute = 0; minute < 8 * 60; minute++) {
-      sky.setDaylight(noon, (minute + 0.5) * 60_000);
-      assert.ok(light.z >= -Math.SQRT1_2);
-      assert.ok(light.distanceTo(previous) < 0.04);
-      previous.copy(light);
-      if (light.z === 1) fullMinutes++;
-    }
-    assert.equal(fullMinutes, 4 * 60);
+    sky.setDaylight(daylightAt(12));
+    sky.update(0, 12, 1);
+    assert.equal(uniforms.moonShown!.value, 0);
   } finally {
     sky.root.traverse((child) => {
       if (child instanceof THREE.Mesh) {
