@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { createDaylight, normalizeHour } from './daylight';
 import { createWelcomeGarden } from './garden';
@@ -38,13 +39,13 @@ export {
 
 /**
  * Bloom only after dusk and only on larger screens: a high threshold so just
- * lanterns, lit shoji and fireflies glow. By day the scene renders directly.
+ * lanterns, lit shoji and fireflies glow.
  */
 export function welcomeBloom(lampIntensity: number, mobile: boolean) {
   return mobile ? 0 : THREE.MathUtils.clamp(lampIntensity / 2.4, 0, 1);
 }
 
-/** Cel outlines hide most aliasing, so a modest cap is enough for a miniature. */
+/** Cap the size of the full-screen post-processing targets. */
 export function welcomePixelRatio(devicePixelRatio: number, mobile: boolean) {
   return Math.min(devicePixelRatio || 1, mobile ? 1 : 1.25);
 }
@@ -67,8 +68,7 @@ export function mountWelcomeWorld(
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const mobile = host.clientWidth < 700;
   const renderer = new THREE.WebGLRenderer({
-    // MSAA on a fullscreen canvas is why a discrete GPU sits at 100% for a
-    // miniature. Ink hulls already hide the jaggies toon shading would show.
+    // SMAA runs on the scene before the menu is drawn.
     antialias: false,
     powerPreference: 'low-power',
   });
@@ -152,8 +152,7 @@ export function mountWelcomeWorld(
     });
     textures.add(ramp);
     textures.forEach((texture) => texture.dispose());
-    bloom?.dispose();
-    composer?.dispose();
+    disposePostProcessing();
     daylight.dispose();
     renderer.dispose();
     renderer.forceContextLoss();
@@ -176,7 +175,6 @@ export function mountWelcomeWorld(
     model: SparkleModel | undefined,
     menu: ReturnType<typeof createMenuOverlay> | undefined;
   const glowing: THREE.MeshToonMaterial[] = [];
-  // Built lazily the first night so daytime visits never allocate the targets.
   let composer: EffectComposer | undefined,
     bloom: UnrealBloomPass | undefined,
     bloomStrength = 0;
@@ -245,17 +243,26 @@ export function mountWelcomeWorld(
     shadowAt = time;
     renderer.shadowMap.needsUpdate = true;
   }
-  function bloomComposer() {
-    if (composer) return composer;
-    const size = renderer.getSize(new THREE.Vector2());
+  function setupPostProcessing() {
+    // Both the composer and SMAA use half-float render targets.
+    if (
+      !renderer.extensions.has('EXT_color_buffer_float') &&
+      !renderer.extensions.has('EXT_color_buffer_half_float')
+    )
+      return;
     composer = new EffectComposer(renderer);
+    // resize() supplies whole drawing-buffer pixels, even at fractional DPR.
+    composer.setPixelRatio(1);
     composer.addPass(new RenderPass(scene, camera));
-    bloom = new UnrealBloomPass(size, 0, 0.55, 0.82);
-    composer.addPass(bloom);
+    composer.addPass(new SMAAPass());
     composer.addPass(new OutputPass());
-    composer.setPixelRatio(renderer.getPixelRatio());
-    composer.setSize(size.x, size.y);
-    return composer;
+  }
+  function disposePostProcessing() {
+    if (!composer) return;
+    for (const pass of composer.passes) pass.dispose();
+    composer.dispose();
+    composer = undefined;
+    bloom = undefined;
   }
   /** The world, then the menu overlay with a fresh depth buffer. */
   function present() {
@@ -265,10 +272,19 @@ export function mountWelcomeWorld(
       camera,
       reducedMotion.matches ? undefined : time,
     );
-    if (bloomStrength > 0.01 && !degraded) {
-      const pass = bloomComposer();
-      bloom!.strength = bloomStrength * 0.85;
-      pass.render();
+    if (composer) {
+      const glow = bloomStrength > 0.01;
+      // Allocate bloom only on the first dusk, before SMAA and output conversion.
+      if (glow && !bloom) {
+        const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+        bloom = new UnrealBloomPass(size, 0, 0.55, 0.82);
+        composer.insertPass(bloom, 1);
+      }
+      if (bloom) {
+        bloom.enabled = glow;
+        bloom.strength = bloomStrength * 0.85;
+      }
+      composer.render();
     } else renderer.render(scene, camera);
     if (!menu) return;
     renderer.autoClear = false;
@@ -382,7 +398,7 @@ export function mountWelcomeWorld(
     if (slowFrames >= 6 && !degraded) {
       degraded = true;
       renderer.setPixelRatio(1);
-      composer?.setPixelRatio(1);
+      disposePostProcessing();
       renderer.shadowMap.enabled = false;
       life.setGlow(daylight.state, 1);
       slowFrames = 0;
@@ -407,7 +423,7 @@ export function mountWelcomeWorld(
       viewportWidth = w;
       viewportHeight = h;
       renderer.setSize(w, h);
-      composer?.setSize(w, h);
+      composer?.setSize(renderer.domElement.width, renderer.domElement.height);
       fitWelcomeCamera(camera, w / h, framing);
     }
     menu?.layout();
@@ -534,6 +550,7 @@ export function mountWelcomeWorld(
     controls.update();
     setHour(sampleHour?.() ?? hourNow);
     animate(0);
+    setupPostProcessing();
     resize();
     present();
     observer.observe(host);

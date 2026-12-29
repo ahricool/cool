@@ -117,6 +117,7 @@ test('WebGL failure leaves only the pink background, including narrow screens', 
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (
+      this: HTMLCanvasElement,
       type: string,
       ...args: unknown[]
     ) {
@@ -142,6 +143,40 @@ test('WebGL failure leaves only the pink background, including narrow screens', 
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
+});
+
+test('the garden renders without half-float color buffers', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  await page.addInitScript(() => {
+    if (!window.WebGL2RenderingContext) return;
+    const prototype = WebGL2RenderingContext.prototype;
+    const getExtension = prototype.getExtension;
+    prototype.getExtension = function (
+      this: WebGL2RenderingContext,
+      name: string,
+    ) {
+      if (/^EXT_color_buffer_(half_)?float$/i.test(name)) return null;
+      return getExtension.call(this, name);
+    } as typeof getExtension;
+    const allocate = prototype.texStorage2D;
+    prototype.texStorage2D = function (...args) {
+      if (args[2] === this.RGBA16F)
+        throw new Error(
+          'Half-float target allocated without color buffer support',
+        );
+      allocate.apply(this, args);
+    };
+  });
+  await page.goto('/');
+  await sceneReady(page);
+  const canvas = page.locator('.welcome-canvas canvas');
+  const initial = await canvas.screenshot();
+  await page.keyboard.press('6');
+  await expect
+    .poll(async () => (await canvas.screenshot()).equals(initial))
+    .toBe(false);
 });
 
 test('the scene shows only the pink background while it loads', async ({
@@ -220,11 +255,13 @@ test('welcome controls follow the persisted reader language', async ({
   await expect(page.getByRole('slider', { name: 'Time of day' })).toBeVisible();
   // Recreate the panel between paints, so the final controls have exactly
   // the same bounds and a ResizeObserver alone would miss the new buttons.
-  await page.locator('.doll-toggle').evaluate(async (toggle) => {
-    toggle.click();
-    await Promise.resolve();
-    toggle.click();
-  });
+  await page
+    .locator('.doll-toggle')
+    .evaluate(async (toggle: HTMLButtonElement) => {
+      toggle.click();
+      await Promise.resolve();
+      toggle.click();
+    });
   await expect(page.getByRole('button', { name: 'Rain' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Snow' })).toBeVisible();
   await page.getByRole('link', { name: 'Go to homepage' }).click();
