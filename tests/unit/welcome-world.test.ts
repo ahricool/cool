@@ -48,6 +48,7 @@ import { createPondReflections } from '../../apps/frontend/app/features/welcome/
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
 import { createCherrySwing } from '../../apps/frontend/app/features/welcome/cherry';
 import { createSky } from '../../apps/frontend/app/features/welcome/sky';
+import { poolBamboo } from '../../apps/frontend/app/features/welcome/mountain';
 import { createClouds } from '../../apps/frontend/app/features/welcome/clouds';
 import { createWaterSlimes } from '../../apps/frontend/app/features/welcome/slimes';
 import { createSnow } from '../../apps/frontend/app/features/welcome/snow';
@@ -581,12 +582,18 @@ test('the full moon is independent of the real clock and fades with cloud cover'
     sky.update(0, 0, 1);
     assert.deepEqual(uniforms, midnight);
 
+    const bearing = (v: THREE.Vector3) => Math.atan2(v.x, v.z);
     for (const hour of [19, 22, 0, 2, 5, 24]) {
       for (const cloud of [0, 0.5, 1]) {
         const state = daylightAt(hour, cloud);
         sky.setDaylight(state);
         sky.update(0, hour, state.clearSky);
         assert.equal(uniforms.moonShown!.value, 1 - cloud);
+        assert.ok(
+          Math.abs(
+            bearing(state.moonPosition) - bearing(uniforms.moon!.value),
+          ) < 1e-10,
+        );
       }
     }
     sky.setDaylight(daylightAt(12));
@@ -683,11 +690,17 @@ test('the cat cloud stays fixed while the drifting banks share its sky lighting'
         for (const index of geometry.index.array)
           assert.ok(index < positions.count);
         const light = layer.material.uniforms.light!.value as THREE.Color;
-        setDaylight(daylightAt(12));
+        const direction = layer.material.uniforms.keyLight!
+          .value as THREE.Vector3;
+        const noon = daylightAt(12);
+        setDaylight(noon);
+        assert.ok(direction.angleTo(noon.sunPosition) < 1e-6);
         const clear = light.clone();
         setDaylight(daylightAt(12, 1));
         const cloudy = light.clone();
-        setDaylight(daylightAt(0));
+        const midnight = daylightAt(0);
+        setDaylight(midnight);
+        assert.ok(direction.angleTo(midnight.moonPosition) < 1e-6);
         assert.ok(light.r < cloudy.r && cloudy.r < clear.r);
         const night = light.clone();
         setDaylight(daylightAt(0, 1));
@@ -732,7 +745,7 @@ test('welcome pixel ratio stays modest so a fullscreen canvas does not shade 4K'
   assert.equal(welcomePixelRatio(1, false), 1);
 });
 
-test('daylight hides lanterns by day and dirties the shadow map only when the sun moves', () => {
+test('daylight hides lanterns by day and caches shadows between sun movements', () => {
   const scene = new THREE.Scene();
   const renderer = { shadowMap: { needsUpdate: false } };
   const light = createDaylight(
@@ -753,6 +766,58 @@ test('daylight hides lanterns by day and dirties the shadow map only when the su
   light.setHour(0);
   assert.ok(lamps.every((lamp) => lamp.visible));
   assert.equal(light.state.sunIntensity, 0);
+});
+
+test('moonlight reuses the sun shadow map and fades at dawn and under clouds', () => {
+  const scene = new THREE.Scene();
+  const renderer = { shadowMap: { needsUpdate: false } };
+  const light = createDaylight(
+    scene,
+    renderer as unknown as THREE.WebGLRenderer,
+  );
+  const lights = scene.children.filter(
+    (l): l is THREE.DirectionalLight => l instanceof THREE.DirectionalLight,
+  );
+  const casters = () => lights.filter((l) => l.visible && l.castShadow);
+  light.setHour(12);
+  const sun = casters()[0]!;
+  const dayRadius = sun.shadow.radius;
+  renderer.shadowMap.needsUpdate = false;
+  light.setHour(0);
+  assert.equal(casters().length, 1);
+  const moon = casters()[0]!;
+  assert.notEqual(sun, moon);
+  assert.equal(sun.shadow, moon.shadow);
+  assert.equal(renderer.shadowMap.needsUpdate, true);
+  assert.ok(moon.shadow.radius > dayRadius);
+  const strength = moon.shadow.intensity;
+  assert.ok(strength > 0 && strength < 1);
+  renderer.shadowMap.needsUpdate = false;
+  light.setHour(0.01);
+  assert.equal(renderer.shadowMap.needsUpdate, false);
+  light.setHour(5);
+  assert.equal(renderer.shadowMap.needsUpdate, true);
+  assert.ok(moon.shadow.intensity > 0 && moon.shadow.intensity < strength);
+  light.setHour(0, 0.5);
+  assert.equal(moon.shadow.intensity, strength / 2);
+  light.setHour(0, 1);
+  assert.equal(casters().length, 0);
+  renderer.shadowMap.needsUpdate = false;
+  light.setHour(0);
+  assert.equal(renderer.shadowMap.needsUpdate, true);
+  light.setHour(12);
+  assert.equal(casters().length, 1);
+  assert.equal(casters()[0], sun);
+  assert.equal(sun.shadow.intensity, 1);
+  assert.equal(sun.shadow.radius, dayRadius);
+  // Both lights are visible in twilight, but must never write the same depth map.
+  for (const transition of [6, 18]) {
+    for (let minute = -60; minute <= 60; minute++) {
+      light.setHour(transition + minute / 60);
+      assert.ok(casters().length <= 1);
+    }
+  }
+  light.dispose();
 });
 
 test('Sparkle keeps a faint contact blob that casts no shadow itself', () => {
@@ -1189,6 +1254,22 @@ test('the summit stands above the valley with a waterfall and no trail lights', 
       new THREE.Vector3(0, 2, 5.5),
       new THREE.Vector3(0, -1, 0),
     );
+    // Both bamboo stands have solid ground outside the middle pool's shoreline.
+    for (const { x, z } of poolBamboo) {
+      const dx = x - middlePool.x,
+        dz = z - middlePool.z;
+      assert.ok(
+        Math.hypot(dx, dz) > poolRadius(middlePool, Math.atan2(dz, dx)),
+      );
+      ray.ray.origin.set(x, middlePool.y, z);
+      assert.ok(
+        ray
+          .intersectObjects(ground, false)
+          .some(
+            (hit) => Math.abs(hit.point.y - (middlePool.y - 0.045)) < 0.001,
+          ),
+      );
+    }
     // The companion summit supports all four posts of the open shrine.
     const shrine = new THREE.Matrix4()
       .makeRotationY(hokora.yaw)

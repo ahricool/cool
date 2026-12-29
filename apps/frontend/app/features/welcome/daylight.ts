@@ -8,6 +8,17 @@ const color = (hex: number) => new THREE.Color(hex);
 
 const overcast = color(0x9aa6b8);
 
+// Horizontal sweep from the left ridge to the right, relative to the default view.
+const back = new THREE.Vector3(-0.35, 0, -0.94);
+const right = new THREE.Vector3(0.94, 0, -0.35);
+export function skyBearing(arc: number, target: THREE.Vector3) {
+  const across = (arc - 0.5) * 0.95 * 2;
+  return target
+    .copy(back)
+    .multiplyScalar(Math.cos(across))
+    .addScaledVector(right, Math.sin(across));
+}
+
 /**
  * Periodic solar cycle tuned for cel shading: lit faces stay near their painted
  * colour, shade comes from a cool sky light, and night is a readable blue.
@@ -55,6 +66,15 @@ export function daylightAt(hour: number, wet = 0) {
     groundColor: color(0x403c6a).lerp(color(0xd9c4b3), day),
     ambientIntensity: 1.15 + day * 0.4,
     moonIntensity: (1 - day) * 0.75,
+    // Match the disc's bearing, but lift the light above the roofs so their
+    // shadows stay short. The night arc runs from 18:00 through midnight to 06:00.
+    moonPosition: skyBearing(
+      (h < 12 ? h + 6 : h - 18) / 12,
+      new THREE.Vector3(),
+    )
+      .multiplyScalar(10)
+      .setY(10 + 4 * Math.max(0, -altitude)),
+    moonShadowStrength: 0.48 * smooth(-altitude, 0.08, 0.36) * (1 - wet),
     lampIntensity: (1 - day) * 2.4,
     // Clear blue daylight cools the distant ridges. Dusk warms the horizon.
     skyTop: color(0x0f1a3e)
@@ -84,7 +104,7 @@ export function daylightAt(hour: number, wet = 0) {
 }
 export type Daylight = ReturnType<typeof daylightAt>;
 
-/** Rebuild the depth map after the sun has travelled this far, in scene units. */
+/** Rebuild the depth map after the active light has moved this far. */
 const shadowMove = 0.08 ** 2;
 
 export function createDaylight(
@@ -93,7 +113,6 @@ export function createDaylight(
   shadowMapSize = 1024,
 ) {
   const sun = new THREE.DirectionalLight();
-  sun.castShadow = true;
   // Include both peaks and the valley floor in the same sunlight as the
   // courtyard. Keep enough texels on the shrine for small eaves and posts.
   sun.shadow.mapSize.set(shadowMapSize * 2, shadowMapSize * 2);
@@ -108,10 +127,10 @@ export function createDaylight(
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.normalBias = 0.035;
   sun.shadow.bias = -0.00014;
-  sun.shadow.radius = 1.45;
   const sky = new THREE.HemisphereLight();
   const moon = new THREE.DirectionalLight(0x9db8ff, 0);
-  moon.position.set(6, 10, -5);
+  // Only one light casts at a time, so both can reuse the same depth map.
+  moon.shadow = sun.shadow;
   // The stone cap sits just above the flame. A shallow falloff keeps
   // the underside and lattice from blooming into a single white patch.
   const lampStrength = 0.24;
@@ -122,9 +141,8 @@ export function createDaylight(
   });
   scene.add(sun, sky, moon, ...lamps);
   let state = daylightAt(10.5);
-  const lastShadowSun = new THREE.Vector3();
-  let lastCast = true;
-  let shadowReady = false;
+  const lastShadowPosition = new THREE.Vector3();
+  let lastCaster: THREE.DirectionalLight | undefined;
   return {
     get state() {
       return state;
@@ -137,12 +155,27 @@ export function createDaylight(
       sun.visible = state.sunIntensity > 0.02;
       sun.castShadow =
         sun.visible && state.day > 0.04 && state.shadowStrength > 0.02;
-      sun.shadow.intensity = state.shadowStrength;
       sky.color.copy(state.skyColor);
       sky.groundColor.copy(state.groundColor);
       sky.intensity = state.ambientIntensity;
+      moon.position.copy(state.moonPosition);
       moon.intensity = state.moonIntensity;
       moon.visible = state.moonIntensity > 0.02;
+      moon.castShadow = !sun.castShadow && state.moonShadowStrength > 0.005;
+      const caster = sun.castShadow ? sun : moon.castShadow ? moon : undefined;
+      if (caster) {
+        caster.shadow.intensity =
+          caster === moon ? state.moonShadowStrength : state.shadowStrength;
+        caster.shadow.radius = caster === moon ? 1.8 : 1.45;
+        if (
+          caster !== lastCaster ||
+          lastShadowPosition.distanceToSquared(caster.position) > shadowMove
+        ) {
+          renderer.shadowMap.needsUpdate = true;
+          lastShadowPosition.copy(caster.position);
+        }
+      }
+      lastCaster = caster;
       const lamplit = state.lampIntensity > 0.02;
       lamps.forEach((light) => {
         light.intensity = state.lampIntensity * lampStrength;
@@ -150,15 +183,6 @@ export function createDaylight(
         // four point lights on every fragment of the meadow.
         light.visible = lamplit;
       });
-      const sunMoved =
-        !shadowReady ||
-        lastShadowSun.distanceToSquared(sun.position) > shadowMove;
-      if (sunMoved || sun.castShadow !== lastCast) {
-        renderer.shadowMap.needsUpdate = true;
-        lastShadowSun.copy(sun.position);
-        lastCast = sun.castShadow;
-        shadowReady = true;
-      }
     },
     /** Candle-like flicker for the lantern lights. */
     flicker(time: number) {
@@ -173,7 +197,7 @@ export function createDaylight(
       });
     },
     dispose() {
-      sun.shadow.map?.dispose();
+      sun.shadow.dispose();
     },
   };
 }

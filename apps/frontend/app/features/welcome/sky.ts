@@ -1,28 +1,15 @@
 import * as THREE from 'three';
-import { normalizeHour, type Daylight } from './daylight';
+import { normalizeHour, skyBearing, type Daylight } from './daylight';
 import { noiseGlsl } from './water';
 import { createClouds } from './clouds';
 import type { SharedUniforms } from './toon';
 
-/**
- * The sun and moon cross the backdrop the default camera looks at: up from
- * behind the left ridges, low over the hall, down behind the right ridges,
- * moving left to right like the sunlight. `back` points away from the
- * camera across the mountain and `right` along the screen.
- */
-const back = new THREE.Vector3(-0.35, 0, -0.94);
-const right = new THREE.Vector3(0.94, 0, -0.35);
-/** Half the sweep either side of the hall, and the highest climb, in radians. */
-const SWEEP = 0.95;
+/** Highest climb above the hall, in radians. */
 const SUN_CLIMB = 0.3;
 const MOON_CLIMB = 0.27;
 function skyPath(arc: number, climb: number, target: THREE.Vector3) {
-  const across = (arc - 0.5) * SWEEP * 2;
   const up = Math.sin(arc * Math.PI) * climb;
-  return target
-    .copy(back)
-    .multiplyScalar(Math.cos(across))
-    .addScaledVector(right, Math.sin(across))
+  return skyBearing(arc, target)
     .multiplyScalar(Math.cos(up))
     .setY(Math.sin(up))
     .normalize();

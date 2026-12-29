@@ -257,7 +257,7 @@ export async function loadSparkleModel(
     source.dispose();
     part.material = material;
     part.frustumCulled = false;
-    // She casts into the sun's shadow map; world.ts refreshes it only while
+    // She casts into the shared shadow map; world.ts refreshes it only while
     // she moves, a dozen times a second at most.
     part.castShadow = true;
     part.receiveShadow = !face;
