@@ -562,27 +562,44 @@ test('only three courtyard and two pool fireflies draw by day, with rain shelter
   }
 });
 
-test('moon phases follow a 30-day real clock independently of the scene hour', () => {
+test('the eight-hour moon cycle keeps a crescent and holds full for four hours', () => {
   const sky = createSky(createSharedUniforms(), true);
   const dome = sky.root.children[0] as THREE.Mesh<
     THREE.BufferGeometry,
     THREE.ShaderMaterial
   >;
-  const light = dome.material.uniforms.moonLight!.value as THREE.Vector2;
-  const day = 86_400_000;
+  const light = dome.material.uniforms.moonLight!.value as THREE.Vector3;
+  const hourMs = 3_600_000;
   try {
     for (const hour of [0, 12, 23]) {
-      for (const [days, x, z] of [
-        [0, 0, -1],
-        [7.5, 1, 0],
-        [15, 0, 1],
-        [22.5, -1, 0],
-        [30, 0, -1],
+      const state = daylightAt(hour);
+      for (const [elapsed, x, y, z] of [
+        [0, 0, -Math.SQRT1_2, -Math.SQRT1_2],
+        [1, 1, 0, 0],
+        [2, 0, 0, 1],
+        [4, 0, 0, 1],
+        [6, 0, 0, 1],
+        [7, -1, 0, 0],
+        [8, 0, -Math.SQRT1_2, -Math.SQRT1_2],
+        [9, 1, 0, 0],
       ] as const) {
-        sky.setDaylight(daylightAt(hour), days * day);
-        assert.ok(light.distanceTo(new THREE.Vector2(x, z)) < 1e-6);
+        sky.setDaylight(state, elapsed * hourMs);
+        assert.ok(light.distanceTo(new THREE.Vector3(x, y, z)) < 1e-6);
       }
     }
+    // Sample minute midpoints across the wrap as well as the full-moon plateau.
+    const noon = daylightAt(12);
+    let fullMinutes = 0;
+    sky.setDaylight(noon, 8 * hourMs - 30_000);
+    const previous = light.clone();
+    for (let minute = 0; minute < 8 * 60; minute++) {
+      sky.setDaylight(noon, (minute + 0.5) * 60_000);
+      assert.ok(light.z >= -Math.SQRT1_2);
+      assert.ok(light.distanceTo(previous) < 0.04);
+      previous.copy(light);
+      if (light.z === 1) fullMinutes++;
+    }
+    assert.equal(fullMinutes, 4 * 60);
   } finally {
     sky.root.traverse((child) => {
       if (child instanceof THREE.Mesh) {
