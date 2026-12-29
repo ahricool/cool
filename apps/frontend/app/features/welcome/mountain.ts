@@ -5,7 +5,7 @@ import { valley } from './layout';
 import { middlePool, plungePool, poolRadius } from './stream';
 import { seeded, type ToonBuilder, type Tone } from './toon';
 import { brush, flower, trailingIvy } from './groundcover';
-import { bamboo, forestTree, pine } from './vegetation';
+import { bamboo, forestTree, mapleLeaf, pine } from './vegetation';
 import { buildLedgeCherry } from './cherry';
 import { buildShimenawa } from './shimenawa';
 import { buildHokora } from './structures';
@@ -268,6 +268,50 @@ function thicket(
   }
 }
 
+export const poolBamboo = [
+  { x: middlePool.x - 2.47, z: middlePool.z - 0.82, scale: 0.68, stems: 4 },
+  { x: middlePool.x + 2.03, z: middlePool.z + 1.89, scale: 0.45, stems: 2 },
+] as const;
+
+function plantPoolShelf(b: ToonBuilder, y: number) {
+  const { x, z } = middlePool;
+  const random = seeded(2137);
+  for (const grove of poolBamboo) bamboo(b, random, grove, y);
+
+  // Keep the low foreground open between the two stands of bamboo.
+  const leaf = mapleLeaf();
+  for (const [dx, dz, size, tone] of [
+    [-1.96, -1.68, 0.29, 'green'],
+    [-2.69, -0.99, 0.33, 'autumn'],
+    [-2.32, -0.47, 0.23, 'green'],
+    [-2.91, -0.28, 0.28, 'green'],
+    [-2.71, 0.83, 0.36, 'autumn'],
+    [-2.37, 1.04, 0.21, 'autumn'],
+    [-2.89, 1.27, 0.23, 'green'],
+    [-2.15, 2.08, 0.23, 'green'],
+    [1.49, 2.05, 0.21, 'green'],
+    [1.85, 2.33, 0.28, 'autumn'],
+    [2.18, 1.58, 0.26, 'green'],
+  ] as const) {
+    brush(b, x + dx, y, z + dz, size, tone, true);
+    if (tone !== 'autumn') continue;
+    for (let i = 0; i < 5; i++) {
+      const a = random() * Math.PI * 2;
+      const d = size * (1.05 + random() * 0.55);
+      const s = 0.045 + random() * 0.025;
+      b.part(
+        leaf,
+        i % 2 ? 'mapleGold' : 'mapleRed',
+        x + dx + Math.cos(a) * d,
+        y + 0.018,
+        z + dz + Math.sin(a) * d,
+        { still: true, outline: false, scale: [s, s, s], rotation: [0, a, 0] },
+      );
+    }
+  }
+  leaf.dispose();
+}
+
 // Only the high basin needs a projecting rock shelf.
 function buttress(b: ToonBuilder) {
   const random = seeded(2045);
@@ -278,13 +322,32 @@ function buttress(b: ToonBuilder) {
     edge: Point[] = [];
   for (let i = 0; i < 32; i++) {
     const a = (i * Math.PI) / 16;
-    const extent = poolRadius(middlePool, a) + r * (0.115 + random() * 0.057);
+    // Widen the exposed west bank and the pocket in front of the east cliff.
+    // The waterfall spills over the original lip between them.
+    const west = 1.15 * THREE.MathUtils.smoothstep(-Math.cos(a), 0.25, 0.9);
+    const east =
+      1.35 * THREE.MathUtils.smoothstep(Math.cos(a - Math.PI / 4), 0.81, 1);
+    const extent =
+      poolRadius(middlePool, a) + r * (0.115 + random() * 0.057) + west + east;
     const u = Math.cos(a) * extent,
       v = Math.sin(a) * extent;
     lip.push([x + u, y, z + v]);
     edge.push([x + u * 1.03, y - 0.5 - random() * 1.08, z + v]);
   }
   skin(b, [], [[x, y, z], ...lip, lip[0]!], 'cliffGrass');
+  plantPoolShelf(b, y);
+  // Root the ivy just inside the rim so it drapes against the rock.
+  for (const [i, length] of [
+    [5, 0.66],
+    [12, 0.86],
+  ] as const) {
+    const [px, , pz] = lip[i]!;
+    const facing = Math.atan2(px - x, pz - z);
+    const bx = px - 0.17 * Math.sin(facing);
+    const bz = pz - 0.17 * Math.cos(facing);
+    brush(b, bx, y, bz, 0.16, 'green');
+    trailingIvy(b, bx, bz, facing, length, y);
+  }
   skin(b, lip, edge, 'strata');
   const shelf = y - 3.8;
   const root: Point[] = edge.map(([px, , pz]) => [

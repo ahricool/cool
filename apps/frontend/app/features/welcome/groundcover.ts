@@ -40,6 +40,7 @@ function sprig() {
 const leaves = sprig();
 const colours = {
   green: ['leafDeep', 'shrubGreen', 'shrubLight'],
+  autumn: ['mapleDeep', 'mapleOrange', 'mapleGold'],
   turquoise: ['cliffLeaf', 'cliffBrush', 'cliffTip'],
   violet: ['heatherShade', 'heather', 'flowerTip'],
 } as const;

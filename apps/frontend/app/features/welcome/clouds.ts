@@ -288,7 +288,11 @@ export function createClouds(shared: SharedUniforms, mobile: boolean) {
             1 - state.day,
           );
       }
-      direction.copy(state.sunPosition).normalize();
+      // Crossfade the lit edges through twilight as the moon takes over.
+      direction
+        .copy(state.moonPosition)
+        .lerp(state.sunPosition, state.day)
+        .normalize();
     },
     update(time: number) {
       high.rotation.y = time * 0.0018;

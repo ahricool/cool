@@ -91,7 +91,7 @@ export function mountWelcomeWorld(
   controls.zoomSpeed = 0.65;
   renderer.setPixelRatio(welcomePixelRatio(window.devicePixelRatio, mobile));
   renderer.shadowMap.enabled = true;
-  // Refresh shadows when the sun or character moves.
+  // Refresh shadows when the active light or character moves.
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -225,7 +225,7 @@ export function mountWelcomeWorld(
     snow.update(time, snowfall, state.day, renderer.domElement.height);
     menu?.update(time, dt, reducedMotion.matches);
   }
-  // The sun's shadow map is otherwise static; redraw it as Sparkle walks or
+  // The shared shadow map is otherwise static; redraw it as Sparkle walks or
   // turns, but no more than a dozen times a second.
   let shadowAt = -1;
   const shadowPose = new THREE.Vector4();
