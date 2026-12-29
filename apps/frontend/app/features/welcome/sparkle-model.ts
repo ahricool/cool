@@ -222,8 +222,7 @@ export async function loadSparkleModel(
       side: source.side,
       depthWrite: source.depthWrite,
     });
-    // Original cel colour curve for lacquer, fabric, hair and gold. Keep
-    // softer fill on the skin and face to avoid harsh shadows under the fringe.
+    // Keep gentler saturation and softer shadows on the face and skin.
     const isHair = source.name === '头发';
     const face = faceParts.has(source.name);
     const skin = source.name === '皮肤';
@@ -237,7 +236,7 @@ export async function loadSparkleModel(
         `vec3 paint = diffuseColor.rgb * mix(vec3(.36,.40,.63), vec3(1.0,.93,.92),smoothstep(.55,1.,dayInk));
         outgoingLight = mix(outgoingLight + diffuseColor.rgb * .05, paint, ${fill.toFixed(2)});
         float luma = dot(outgoingLight, vec3(.2126,.7152,.0722));
-        outgoingLight = max(mix(vec3(luma),outgoingLight, ${fill ? '1.45' : '1.8'}),0.);
+        outgoingLight = max(mix(vec3(luma),outgoingLight, ${fill ? '1.53' : '1.94'}),0.);
         outgoingLight = pow(outgoingLight, vec3(${fill ? '1.12' : '1.3'}));
         ${
           isHair

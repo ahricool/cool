@@ -14,10 +14,11 @@ const back = new THREE.Vector3(-0.35, 0, -0.94);
 const right = new THREE.Vector3(0.94, 0, -0.35);
 /** Half the sweep either side of the hall, and the highest climb, in radians. */
 const SWEEP = 0.95;
-const CLIMB = 0.3;
-function skyPath(arc: number, target: THREE.Vector3) {
+const SUN_CLIMB = 0.3;
+const MOON_CLIMB = 0.27;
+function skyPath(arc: number, climb: number, target: THREE.Vector3) {
   const across = (arc - 0.5) * SWEEP * 2;
-  const up = Math.sin(arc * Math.PI) * CLIMB;
+  const up = Math.sin(arc * Math.PI) * climb;
   return target
     .copy(back)
     .multiplyScalar(Math.cos(across))
@@ -36,7 +37,6 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
     mist: { value: new THREE.Color() },
     sun: { value: new THREE.Vector3(0, 1, 0) },
     moon: { value: new THREE.Vector3(0, 1, 0) },
-    moonLight: { value: new THREE.Vector2(0, -1) },
     /** How much of each disc shows: 0 below the horizon or behind rain. */
     sunShown: { value: 0 },
     moonShown: { value: 0 },
@@ -65,7 +65,6 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
         uniform vec3 mist;
         uniform vec3 sun;
         uniform vec3 moon;
-        uniform vec2 moonLight;
         uniform float sunShown;
         uniform float moonShown;
         uniform float haze;
@@ -95,14 +94,19 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
             color=mix(color,vec3(1.,.66,.29),morning*band*.36);
             color=mix(color,mix(vec3(1.,.39,.16),vec3(.96,.21,.43),wisp),evening*band*.48);
           }
-          // The sun's disc, a little larger than the moon's, warmer when low.
+          // 1 - dot is half the squared chord length. Scale only the discs,
+          // leaving the halo falloff and brightness in sky coordinates.
+          const float sunScale = 1.15;
+          const float moonScale = 5.0;
           vec3 sunTint = mix(vec3(1.0, 0.66, 0.4), vec3(1.0, 0.93, 0.7),
             smoothstep(0.03, 0.22, sun.y));
-          float sunDisc = smoothstep(0.99972, 0.9998, s);
+          float sunDisc = 1. - smoothstep(.00020, .00028, (1. - s) / (sunScale * sunScale));
           float sunHalo = pow(max(s, 0.0), mix(900., 1900., dawn)) * mix(.35, .14, dawn);
           color = mix(color, sunTint, sunDisc * sunShown);
           color += sunTint * sunHalo * sunShown;
           if (night > 0.001) {
+            // Keep a starless background for the moon as clouds pass.
+            vec3 starlessSky = color;
             // Stars live on the dome itself, so ridges and clouds always hide them.
             vec3 p = d * 150.0;
             vec3 cell = floor(p);
@@ -139,17 +143,16 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
               color+=vec3(.78,.87,1.)*(.22*trail+.48*head)*night*fade*
                 smoothstep(.01,.13,h)*max(0.,dot(d,centre));
             }
-            // Light the visible half of a sphere as the moon waxes and wanes.
-            float m = dot(d, moon);
-            float disc = smoothstep(.99980, .99984, m);
-            if (disc > 0.) {
-              float x = dot(d, normalize(cross(moon, vec3(0.,1.,0.)))) / .019;
-              float z = sqrt(max(0., 1. - (1. - m) / .00020));
-              float lit = smoothstep(0., .065, dot(vec2(x,z), moonLight));
-              color = mix(color, vec3(.86,.82,.7), disc * lit * moonShown);
+            // A full moon fades into the bare sky without revealing stars behind it.
+            if (moonShown > 0.) {
+              float m = dot(d, moon);
+              float moonDist = (1. - m) / (moonScale * moonScale);
+              float disc = 1. - smoothstep(.00016, .00020, moonDist);
+              vec3 face = mix(starlessSky, vec3(.86,.82,.7), moonShown);
+              color = mix(color, face, disc);
+              float halo = pow(max(m, 0.0), 1500.0) * 0.18 + pow(max(m, 0.0), 120.0) * 0.05;
+              color += vec3(0.75, 0.8, 1.0) * halo * moonShown;
             }
-            float halo = pow(max(m, 0.0), 1500.0) * 0.18 + pow(max(m, 0.0), 120.0) * 0.05;
-            color += vec3(0.75, 0.8, 1.0) * halo * moonShown * (.5 + .5 * moonLight.y);
           }
           gl_FragColor = vec4(color, 1.0);
           #include <colorspace_fragment>
@@ -166,10 +169,7 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
   root.add(clouds.root);
   return {
     root,
-    setDaylight(state: Daylight, now = Date.now()) {
-      // A 30-day cycle on the real clock, independent of the scene slider.
-      const phase = (((now / 86_400_000) % 30) / 30) * Math.PI * 2;
-      uniforms.moonLight.value.set(Math.sin(phase), -Math.cos(phase));
+    setDaylight(state: Daylight) {
       const clear = state.clearSky * state.day * (1 - state.haze);
       uniforms.top.value.copy(state.skyTop).lerp(clearTop, clear);
       uniforms.horizon.value.copy(state.skyHorizon).lerp(clearHorizon, clear);
@@ -184,8 +184,8 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
       clouds.update(time);
       // 0 at sunrise, 1 at sunset, then below the horizon until 2.
       const arc = ((normalizeHour(hour) - 6 + 24) % 24) / 12;
-      const sun = skyPath(arc, uniforms.sun.value);
-      const moon = skyPath((arc + 1) % 2, uniforms.moon.value);
+      const sun = skyPath(arc, SUN_CLIMB, uniforms.sun.value);
+      const moon = skyPath((arc + 1) % 2, MOON_CLIMB, uniforms.moon.value);
       uniforms.sunShown.value =
         THREE.MathUtils.smoothstep(sun.y, 0, 0.03) * clearSky;
       uniforms.moonShown.value =

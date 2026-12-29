@@ -562,27 +562,39 @@ test('only three courtyard and two pool fireflies draw by day, with rain shelter
   }
 });
 
-test('moon phases follow a 30-day real clock independently of the scene hour', () => {
+test('the full moon is independent of the real clock and fades with cloud cover', (t) => {
   const sky = createSky(createSharedUniforms(), true);
   const dome = sky.root.children[0] as THREE.Mesh<
     THREE.BufferGeometry,
     THREE.ShaderMaterial
   >;
-  const light = dome.material.uniforms.moonLight!.value as THREE.Vector2;
-  const day = 86_400_000;
+  const { uniforms } = dome.material;
   try {
-    for (const hour of [0, 12, 23]) {
-      for (const [days, x, z] of [
-        [0, 0, -1],
-        [7.5, 1, 0],
-        [15, 0, 1],
-        [22.5, -1, 0],
-        [30, 0, -1],
-      ] as const) {
-        sky.setDaylight(daylightAt(hour), days * day);
-        assert.ok(light.distanceTo(new THREE.Vector2(x, z)) < 1e-6);
+    // At a fixed scene hour even a different real date must give the same sky.
+    let now = 0;
+    t.mock.method(Date, 'now', () => now);
+    sky.setDaylight(daylightAt(0));
+    sky.update(0, 0, 1);
+    const midnight = THREE.UniformsUtils.clone(uniforms);
+    now = (15 * 24 + 4) * 3_600_000;
+    sky.setDaylight(daylightAt(0));
+    sky.update(0, 0, 1);
+    assert.deepEqual(uniforms, midnight);
+
+    for (const hour of [19, 22, 0, 2, 5, 24]) {
+      for (const cloud of [0, 0.5, 1]) {
+        const state = daylightAt(hour, cloud);
+        sky.setDaylight(state);
+        sky.update(0, hour, state.clearSky);
+        assert.equal(uniforms.moonShown!.value, 1 - cloud);
       }
     }
+    sky.setDaylight(daylightAt(12));
+    sky.update(0, 12, 1);
+    assert.equal(uniforms.moonShown!.value, 0);
+    const peak = (direction: THREE.Vector3) => Math.asin(direction.y);
+    assert.ok(Math.abs(peak(midnight.moon!.value) - 0.27) < 0.001);
+    assert.ok(Math.abs(peak(uniforms.sun!.value) - 0.3) < 0.001);
   } finally {
     sky.root.traverse((child) => {
       if (child instanceof THREE.Mesh) {
