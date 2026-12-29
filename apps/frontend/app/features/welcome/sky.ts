@@ -14,10 +14,11 @@ const back = new THREE.Vector3(-0.35, 0, -0.94);
 const right = new THREE.Vector3(0.94, 0, -0.35);
 /** Half the sweep either side of the hall, and the highest climb, in radians. */
 const SWEEP = 0.95;
-const CLIMB = 0.3;
-function skyPath(arc: number, target: THREE.Vector3) {
+const SUN_CLIMB = 0.3;
+const MOON_CLIMB = 0.27;
+function skyPath(arc: number, climb: number, target: THREE.Vector3) {
   const across = (arc - 0.5) * SWEEP * 2;
-  const up = Math.sin(arc * Math.PI) * CLIMB;
+  const up = Math.sin(arc * Math.PI) * climb;
   return target
     .copy(back)
     .multiplyScalar(Math.cos(across))
@@ -183,8 +184,8 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
       clouds.update(time);
       // 0 at sunrise, 1 at sunset, then below the horizon until 2.
       const arc = ((normalizeHour(hour) - 6 + 24) % 24) / 12;
-      const sun = skyPath(arc, uniforms.sun.value);
-      const moon = skyPath((arc + 1) % 2, uniforms.moon.value);
+      const sun = skyPath(arc, SUN_CLIMB, uniforms.sun.value);
+      const moon = skyPath((arc + 1) % 2, MOON_CLIMB, uniforms.moon.value);
       uniforms.sunShown.value =
         THREE.MathUtils.smoothstep(sun.y, 0, 0.03) * clearSky;
       uniforms.moonShown.value =

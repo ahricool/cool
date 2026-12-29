@@ -592,6 +592,9 @@ test('the full moon is independent of the real clock and fades with cloud cover'
     sky.setDaylight(daylightAt(12));
     sky.update(0, 12, 1);
     assert.equal(uniforms.moonShown!.value, 0);
+    const peak = (direction: THREE.Vector3) => Math.asin(direction.y);
+    assert.ok(Math.abs(peak(midnight.moon!.value) - 0.27) < 0.001);
+    assert.ok(Math.abs(peak(uniforms.sun!.value) - 0.3) < 0.001);
   } finally {
     sky.root.traverse((child) => {
       if (child instanceof THREE.Mesh) {
