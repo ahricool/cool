@@ -7,6 +7,17 @@ import type { SharedUniforms } from './toon';
 /** Highest climb above the hall, in radians. */
 const SUN_CLIMB = 0.3;
 const MOON_CLIMB = 0.27;
+
+// Measure the same angular distance on the sky and in the bloom pass.
+const moonGlsl = /* glsl */ `
+  uniform vec3 moon;
+  uniform float moonShown;
+  float moonDistance(vec3 d) {
+    const float scale = 5.;
+    return (1. - dot(d, moon)) / (scale * scale);
+  }
+`;
+
 function skyPath(arc: number, climb: number, target: THREE.Vector3) {
   const up = Math.sin(arc * Math.PI) * climb;
   return skyBearing(arc, target)
@@ -27,6 +38,7 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
     /** How much of each disc shows: 0 below the horizon or behind rain. */
     sunShown: { value: 0 },
     moonShown: { value: 0 },
+    moonGlow: { value: 0 },
     haze: { value: 0 },
     night: { value: 0 },
     morning: { value: 0 },
@@ -51,9 +63,9 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
         uniform vec3 horizon;
         uniform vec3 mist;
         uniform vec3 sun;
-        uniform vec3 moon;
+        ${moonGlsl}
         uniform float sunShown;
-        uniform float moonShown;
+        uniform float moonGlow;
         uniform float haze;
         uniform float night,morning,evening;
         ${noiseGlsl}
@@ -84,7 +96,6 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
           // 1 - dot is half the squared chord length. Scale only the discs,
           // leaving the halo falloff and brightness in sky coordinates.
           const float sunScale = 1.15;
-          const float moonScale = 5.0;
           vec3 sunTint = mix(vec3(1.0, 0.66, 0.4), vec3(1.0, 0.93, 0.7),
             smoothstep(0.03, 0.22, sun.y));
           float sunDisc = 1. - smoothstep(.00020, .00028, (1. - s) / (sunScale * sunScale));
@@ -133,12 +144,16 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
             // A full moon fades into the bare sky without revealing stars behind it.
             if (moonShown > 0.) {
               float m = dot(d, moon);
-              float moonDist = (1. - m) / (moonScale * moonScale);
+              float moonDist = moonDistance(d);
               float disc = 1. - smoothstep(.00016, .00020, moonDist);
               vec3 face = mix(starlessSky, vec3(.86,.82,.7), moonShown);
               color = mix(color, face, disc);
               float halo = pow(max(m, 0.0), 1500.0) * 0.18 + pow(max(m, 0.0), 120.0) * 0.05;
               color += vec3(0.75, 0.8, 1.0) * halo * moonShown;
+              // Draw the broad glow behind the canopy, just like the disc.
+              float edge = max(0., moonDist - .00018);
+              float outerHalo = .82 * exp(-edge * 11500.) + .23 * exp(-edge * 1050.);
+              color += vec3(1., .98, .94) * outerHalo * moonShown * moonGlow;
             }
           }
           gl_FragColor = vec4(color, 1.0);
@@ -156,6 +171,36 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
   root.add(clouds.root);
   return {
     root,
+    // Keep moonlight out of the screen-wide blur without raising the
+    // threshold for lanterns, windows and fireflies elsewhere.
+    configureBloom(
+      filter: THREE.ShaderMaterial,
+      camera: THREE.PerspectiveCamera,
+    ) {
+      Object.assign(filter.uniforms, {
+        moon: uniforms.moon,
+        moonShown: uniforms.moonShown,
+        cameraWorld: { value: camera.matrixWorld },
+        fromClip: { value: camera.projectionMatrixInverse },
+      });
+      filter.fragmentShader = /* glsl */ `
+        ${moonGlsl}
+        uniform sampler2D tDiffuse;
+        uniform float luminosityThreshold, smoothWidth;
+        uniform mat4 cameraWorld, fromClip;
+        varying vec2 vUv;
+        void main() {
+          vec4 texel = texture2D(tDiffuse, vUv);
+          float bright = smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth,
+                                    luminance(texel.rgb));
+          vec3 ray = (fromClip * vec4(vUv * 2. - 1., 1., 1.)).xyz;
+          float dist = moonDistance(normalize(mat3(cameraWorld) * ray));
+          float disc = 1. - smoothstep(.00020, .00024, dist);
+          // Keep the mask intact until the fading moon is below the threshold.
+          float mask = disc * smoothstep(0., .5, moonShown);
+          gl_FragColor = texel * bright * (1. - mask);
+        }`;
+    },
     setDaylight(state: Daylight) {
       const clear = state.clearSky * state.day * (1 - state.haze);
       uniforms.top.value.copy(state.skyTop).lerp(clearTop, clear);
@@ -167,8 +212,9 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
       uniforms.evening.value = state.evening;
       clouds.setDaylight(state);
     },
-    update(time: number, hour: number, clearSky: number) {
+    update(time: number, hour: number, clearSky: number, bloomStrength = 0) {
       clouds.update(time);
+      uniforms.moonGlow.value = bloomStrength;
       // 0 at sunrise, 1 at sunset, then below the horizon until 2.
       const arc = ((normalizeHour(hour) - 6 + 24) % 24) / 12;
       const sun = skyPath(arc, SUN_CLIMB, uniforms.sun.value);

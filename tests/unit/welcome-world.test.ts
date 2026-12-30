@@ -570,7 +570,19 @@ test('the full moon is independent of the real clock and fades with cloud cover'
     THREE.ShaderMaterial
   >;
   const { uniforms } = dome.material;
+  const filter = new THREE.ShaderMaterial();
+  const camera = new THREE.PerspectiveCamera();
   try {
+    sky.configureBloom(filter, camera);
+    // Keep live references as the camera orbits, resizes and the sky changes.
+    assert.equal(filter.uniforms.cameraWorld!.value, camera.matrixWorld);
+    assert.equal(
+      filter.uniforms.fromClip!.value,
+      camera.projectionMatrixInverse,
+    );
+    assert.equal(filter.uniforms.moon, uniforms.moon);
+    assert.equal(filter.uniforms.moonShown, uniforms.moonShown);
+
     // At a fixed scene hour even a different real date must give the same sky.
     let now = 0;
     t.mock.method(Date, 'now', () => now);
@@ -603,6 +615,7 @@ test('the full moon is independent of the real clock and fades with cloud cover'
     assert.ok(Math.abs(peak(midnight.moon!.value) - 0.27) < 0.001);
     assert.ok(Math.abs(peak(uniforms.sun!.value) - 0.3) < 0.001);
   } finally {
+    filter.dispose();
     sky.root.traverse((child) => {
       if (child instanceof THREE.Mesh) {
         child.geometry.dispose();
