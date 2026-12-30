@@ -276,6 +276,7 @@ export function createClouds(shared: SharedUniforms, mobile: boolean) {
   const tint = new THREE.Color();
   return {
     root,
+    shade,
     setDaylight(state: Daylight) {
       const cloudCover = 1 - state.clearSky;
       for (const [i, color] of [shade, light].entries()) {

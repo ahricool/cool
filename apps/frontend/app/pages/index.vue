@@ -76,7 +76,41 @@ function tick() {
     weatherUntil = now + WEATHER_MS;
   }
 }
-useHead({ title: '梦桜' });
+// The SPA shares index.html with the blog and admin. Scope installation
+// hints and the dynamic browser tint to this page's lifetime.
+const appleWebApp = 'standalone' in navigator;
+const tint = ref('#fff1f6');
+useHead({
+  title: '梦桜',
+  link: [{ rel: 'manifest', href: '/welcome-manifest.json' }],
+  meta: [
+    {
+      name: 'viewport',
+      content: 'width=device-width, initial-scale=1, viewport-fit=cover',
+    },
+    { name: 'mobile-web-app-capable', content: 'yes' },
+    // Legacy iOS install hint only. Recent WebKit can ignore translucent
+    // status bars, so layout never depends on it being honored.
+    ...(appleWebApp
+      ? [
+          { name: 'apple-mobile-web-app-capable', content: 'yes' },
+          {
+            name: 'apple-mobile-web-app-status-bar-style',
+            content: 'black-translucent',
+          },
+        ]
+      : []),
+  ],
+});
+useHead(() => ({
+  meta: [{ name: 'theme-color', content: tint.value }],
+  htmlAttrs: { style: `--welcome-sky: ${tint.value}` },
+}));
+
+let tintTimer: ReturnType<typeof setInterval> | undefined;
+function syncTint() {
+  if (world && !document.hidden) tint.value = world.skyColor();
+}
 onMounted(async () => {
   try {
     const { mountWelcomeWorld } = await import('~/features/welcome/world');
@@ -88,11 +122,15 @@ onMounted(async () => {
       () => {
         state.value = 'unavailable';
         clearInterval(clock);
+        clearInterval(tintTimer);
+        tint.value = '#fff1f6';
       },
       controls.value,
       sampleHour,
     );
     state.value = 'ready';
+    syncTint();
+    tintTimer = setInterval(syncTint, 500);
     motion = matchMedia('(prefers-reduced-motion: reduce)');
     motion.addEventListener('change', syncClock);
     syncClock();
@@ -104,6 +142,7 @@ onBeforeUnmount(() => {
   cancelled = true;
   motion?.removeEventListener('change', syncClock);
   clearInterval(clock);
+  clearInterval(tintTimer);
   world?.dispose();
 });
 </script>
@@ -121,75 +160,77 @@ onBeforeUnmount(() => {
           : '草坪上的神社微缩庭院，花火在前院散步。拖动旋转，双指同向拖动平移，滚轮或双指捏合缩放。'
       "
     />
-    <nav
-      ref="controls"
-      class="world-controls"
-      :aria-label="english ? 'Scene controls' : '场景控制'"
-      @keydown.esc.stop="closeMenu(true)"
-      @focusout="onFocusOut"
-    >
-      <button
-        ref="trigger"
-        type="button"
-        class="doll-toggle"
-        :aria-label="english ? 'Toggle scene menu' : '展开或收起菜单'"
-        :aria-expanded="menuOpen"
-        :aria-controls="menuOpen ? 'scene-menu' : undefined"
-        @click="menuOpen = !menuOpen"
-      />
-      <div
-        v-if="menuOpen && state === 'ready'"
-        id="scene-menu"
-        class="scene-menu"
+    <div class="welcome-safe">
+      <nav
+        ref="controls"
+        class="world-controls"
+        :aria-label="english ? 'Scene controls' : '场景控制'"
+        @keydown.esc.stop="closeMenu(true)"
+        @focusout="onFocusOut"
       >
-        <div class="ema time-ema">
-          <input
-            id="scene-time"
-            v-model.number="hour"
-            type="range"
-            min="0"
-            max="24"
-            step="0.1"
-            :aria-label="english ? 'Time of day' : '一天中的时间'"
-            :aria-valuetext="timeValue"
-            @pointerdown="dragging = true"
-            @pointerup="dragging = false"
-            @pointercancel="dragging = false"
-            @blur="dragging = false"
-          />
-        </div>
-        <div
-          class="ema weather-row"
-          role="group"
-          :aria-label="english ? 'Weather' : '天气'"
-        >
-          <button
-            type="button"
-            :aria-label="english ? 'Clear' : '晴天'"
-            :aria-pressed="weather === 'clear'"
-            @click="selectWeather('clear')"
-          />
-          <button
-            type="button"
-            :aria-label="english ? 'Rain' : '小雨'"
-            :aria-pressed="weather === 'rain'"
-            @click="selectWeather('rain')"
-          />
-          <button
-            type="button"
-            :aria-label="english ? 'Snow' : '下雪'"
-            :aria-pressed="weather === 'snow'"
-            @click="selectWeather('snow')"
-          />
-        </div>
-        <NuxtLink
-          class="ema home-link"
-          to="/home"
-          :prefetch="false"
-          :aria-label="english ? 'Go to homepage' : '进入首页'"
+        <button
+          ref="trigger"
+          type="button"
+          class="doll-toggle"
+          :aria-label="english ? 'Toggle scene menu' : '展开或收起菜单'"
+          :aria-expanded="menuOpen"
+          :aria-controls="menuOpen ? 'scene-menu' : undefined"
+          @click="menuOpen = !menuOpen"
         />
-      </div>
-    </nav>
+        <div
+          v-if="menuOpen && state === 'ready'"
+          id="scene-menu"
+          class="scene-menu"
+        >
+          <div class="ema time-ema">
+            <input
+              id="scene-time"
+              v-model.number="hour"
+              type="range"
+              min="0"
+              max="24"
+              step="0.1"
+              :aria-label="english ? 'Time of day' : '一天中的时间'"
+              :aria-valuetext="timeValue"
+              @pointerdown="dragging = true"
+              @pointerup="dragging = false"
+              @pointercancel="dragging = false"
+              @blur="dragging = false"
+            />
+          </div>
+          <div
+            class="ema weather-row"
+            role="group"
+            :aria-label="english ? 'Weather' : '天气'"
+          >
+            <button
+              type="button"
+              :aria-label="english ? 'Clear' : '晴天'"
+              :aria-pressed="weather === 'clear'"
+              @click="selectWeather('clear')"
+            />
+            <button
+              type="button"
+              :aria-label="english ? 'Rain' : '小雨'"
+              :aria-pressed="weather === 'rain'"
+              @click="selectWeather('rain')"
+            />
+            <button
+              type="button"
+              :aria-label="english ? 'Snow' : '下雪'"
+              :aria-pressed="weather === 'snow'"
+              @click="selectWeather('snow')"
+            />
+          </div>
+          <NuxtLink
+            class="ema home-link"
+            to="/home"
+            :prefetch="false"
+            :aria-label="english ? 'Go to homepage' : '进入首页'"
+          />
+        </div>
+      </nav>
+    </div>
   </main>
 </template>
 
@@ -197,7 +238,7 @@ onBeforeUnmount(() => {
 html[data-surface='welcome'],
 html[data-surface='welcome'] body {
   margin: 0;
-  background: #fff1f6;
+  background: var(--welcome-sky, #fff1f6);
 }
 </style>
 <style scoped>
@@ -207,7 +248,7 @@ html[data-surface='welcome'] body {
   overflow: hidden;
   isolation: isolate;
   color: #334b4a;
-  background: #fff1f6;
+  background: var(--welcome-sky, #fff1f6);
 }
 .welcome-canvas {
   position: absolute;
@@ -222,20 +263,32 @@ html[data-surface='welcome'] body {
   width: 100%;
   height: 100%;
 }
+.welcome-safe {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  position: absolute;
+  inset: 0;
+  /* Observe the anchor edges independently. Swapping left/right cutouts
+     moves the hit areas without resizing a four-sided safe rectangle. */
+  top: var(--safe-top);
+  right: var(--safe-right);
+  pointer-events: none;
+}
 .world-controls {
   --inset: 20px;
   position: absolute;
   --lead: 34px;
-  top: calc(max(var(--inset), env(safe-area-inset-top)) + var(--lead));
+  top: calc(var(--inset) + var(--lead));
   /* Allow the lower plaques to swing past the top eyelet. */
-  right: calc(32px + env(safe-area-inset-right));
+  right: 32px;
   /* Keep the chain's coordinate system even when only the doll is visible. */
-  width: 117px;
+  width: clamp(1px, 100% - 64px - var(--safe-left), 117px);
   min-height: 1px;
   height: min(
     383px,
-    100dvh - 2 * var(--inset) - var(--lead) - 27px - env(safe-area-inset-top) -
-      env(safe-area-inset-bottom)
+    100% - 2 * var(--inset) - var(--lead) - 27px - var(--safe-bottom)
   );
   pointer-events: none;
 }

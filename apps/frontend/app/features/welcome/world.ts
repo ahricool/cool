@@ -54,6 +54,7 @@ export type Weather = 'clear' | 'rain' | 'snow';
 
 export interface WelcomeWorld {
   dispose(): void;
+  skyColor(): string;
   setHour(hour: number): void;
   setWeather(weather: Weather): void;
 }
@@ -66,7 +67,9 @@ export function mountWelcomeWorld(
   sampleHour?: () => number,
 ): WelcomeWorld {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const mobile = host.clientWidth < 700;
+  const mobile =
+    host.clientWidth < 700 ||
+    (host.clientHeight < 700 && window.matchMedia('(pointer: coarse)').matches);
   const renderer = new THREE.WebGLRenderer({
     // SMAA runs on the scene before the menu is drawn.
     antialias: false,
@@ -109,6 +112,9 @@ export function mountWelcomeWorld(
     cancelAnimationFrame(frame);
     observer.disconnect();
     menuObserver.disconnect();
+    window.removeEventListener('resize', resize);
+    window.visualViewport?.removeEventListener('resize', resize);
+    window.screen.orientation?.removeEventListener('change', resize);
     window.removeEventListener('keydown', keyDown);
     window.removeEventListener('keyup', keyUp);
     window.removeEventListener('blur', clearKeys);
@@ -415,14 +421,23 @@ export function mountWelcomeWorld(
   let viewportWidth = 0,
     viewportHeight = 0;
   function resize() {
-    if (disposed) return;
+    if (disposed || lost) return;
     const w = host.clientWidth,
       h = host.clientHeight;
     if (!w || !h) return;
-    if (w !== viewportWidth || h !== viewportHeight) {
+    const ratio = degraded
+      ? 1
+      : welcomePixelRatio(window.devicePixelRatio, mobile);
+    if (
+      w !== viewportWidth ||
+      h !== viewportHeight ||
+      ratio !== renderer.getPixelRatio()
+    ) {
       viewportWidth = w;
       viewportHeight = h;
-      renderer.setSize(w, h);
+      // CSS owns the full viewport. Resize the backing store and all passes
+      // together without leaving inline pixel sizes on the canvas.
+      renderer.setDrawingBufferSize(w, h, ratio);
       composer?.setSize(renderer.domElement.width, renderer.domElement.height);
       fitWelcomeCamera(camera, w / h, framing);
     }
@@ -434,7 +449,7 @@ export function mountWelcomeWorld(
     cancelAnimationFrame(frame);
     frame = 0;
     last = performance.now();
-    if (!document.hidden) requestRender();
+    if (!document.hidden) resize();
   }
   function motion() {
     cancelAnimationFrame(frame);
@@ -554,7 +569,15 @@ export function mountWelcomeWorld(
     resize();
     present();
     observer.observe(host);
-    if (menuControls) menuObserver.observe(menuControls, { childList: true });
+    if (menuControls) {
+      // Insets can change even when the canvas itself stays the same size.
+      observer.observe(menuControls.parentElement!);
+      observer.observe(menuControls);
+      menuObserver.observe(menuControls, { childList: true });
+    }
+    window.addEventListener('resize', resize);
+    window.visualViewport?.addEventListener('resize', resize);
+    window.screen.orientation?.addEventListener('change', resize);
     controls.addEventListener('change', requestRender);
     window.addEventListener('keydown', keyDown);
     window.addEventListener('keyup', keyUp);
@@ -584,6 +607,7 @@ export function mountWelcomeWorld(
     requestRender();
     return {
       dispose,
+      skyColor: () => sky.edgeColor(camera),
       setHour(hour: number) {
         if (disposed || lost) return;
         setHour(hour);

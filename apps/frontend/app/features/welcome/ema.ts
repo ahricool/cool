@@ -574,6 +574,8 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
   let trigger: HTMLElement;
   const neck = new THREE.Vector3();
   let scale = 1,
+    cord = 0,
+    extraCord = 0,
     travel = 0,
     top = 0,
     elapsed = CLOSE_SECONDS,
@@ -637,14 +639,23 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
     scale =
       PLAQUE_SCALE *
       Math.min(1, rect.width / WIDTH, rect.height / MIN_LAYOUT_HEIGHT);
-    const cord = Math.min(CORD_LENGTH, rect.height / scale - SOLID_LENGTH);
-    doll.position.y = HEAD_TOP * DOLL_SCALE - cord;
-    string.scale.y = cord + 3;
-    string.position.set(0, -string.scale.y / 2, -1);
+    cord = Math.min(CORD_LENGTH, rect.height / scale - SOLID_LENGTH);
+    const safeTop =
+      controls.parentElement!.getBoundingClientRect().top - origin.top;
     top = (rect.top - origin.top) / scale;
     // Leave a short length of red cord above the doll, keeping the lowest
     // plaque behind the viewport even on short landscape screens.
-    const peek = Math.min(cord * 0.52, top - 29 / scale);
+    const peek = Math.min(cord * 0.52, top - (safeTop + 29) / scale);
+    // Lower only the resting doll. Moving the whole retracted chain would
+    // expose the last board above the cutout. Keep its full hit area usable
+    // even when a short landscape viewport scales down the artwork.
+    const neckBelowHead = (-skirt.position.y - HEAD_TOP) * DOLL_SCALE;
+    extraCord =
+      safeTop / scale +
+      Math.max(
+        0,
+        (trigger.offsetHeight / 2 + 4) / scale - neckBelowHead - peek,
+      );
     travel = top + EYE + 2 * PITCH + FOOT + cord - peek;
     const x = rect.right - origin.left - (WIDTH * scale) / 2;
     root.position.set(x / unit, -(rect.top - origin.top) / unit, 1);
@@ -730,6 +741,10 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
     left.rotation.z = -0.65 - lag;
     right.rotation.z = 0.69 - lag;
     pendant.position.set(x, -y, 3);
+    const length = cord + extraCord * Math.max(0, 1 - extension);
+    doll.position.y = HEAD_TOP * DOLL_SCALE - length;
+    string.scale.y = length + 3;
+    string.position.set(0, -string.scale.y / 2, -1);
   }
 
   function update(time: number, dt: number, reduced: boolean) {

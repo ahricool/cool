@@ -154,9 +154,43 @@ export function createSky(shared: SharedUniforms, mobile: boolean) {
   const clearHorizon = new THREE.Color(0x4db6ed);
   const clouds = createClouds(shared, mobile);
   root.add(clouds.root);
+  const ray = new THREE.Vector3();
+  const edge = new THREE.Color();
+  const sample = new THREE.Color();
+  const glow = new THREE.Color();
+  let cloudCover = 0;
   return {
     root,
+    // Sample the dome's base gradient along the actual upper edge, including
+    // the camera's view offset. No framebuffer readback or moving highlights.
+    edgeColor(camera: THREE.PerspectiveCamera) {
+      const { smoothstep, lerp } = THREE.MathUtils;
+      const dawn = smoothstep(uniforms.morning.value, 0, 0.5);
+      const sun = uniforms.sun.value;
+      const warmth =
+        smoothstep(sun.y, -0.12, 0.04) *
+        lerp(0.12 + uniforms.haze.value * 0.35, 0.055, dawn);
+      edge.setRGB(0, 0, 0);
+      for (const x of [-0.75, 0, 0.75]) {
+        ray
+          .set(x, 1, 0)
+          .applyMatrix4(camera.projectionMatrixInverse)
+          .normalize()
+          .applyQuaternion(camera.quaternion);
+        sample
+          .copy(uniforms.horizon.value)
+          .lerp(uniforms.top.value, smoothstep(ray.y, -0.12, 0.38))
+          .lerp(uniforms.mist.value, 1 - smoothstep(ray.y, -0.22, 0.02));
+        const intensity = Math.max(0, ray.dot(sun)) ** lerp(6, 54, dawn);
+        edge
+          .add(sample)
+          .add(glow.setRGB(1, 0.72, 0.5).multiplyScalar(warmth * intensity));
+      }
+      edge.multiplyScalar(1 / 3).lerp(clouds.shade, cloudCover * 0.2);
+      return '#' + edge.getHexString();
+    },
     setDaylight(state: Daylight) {
+      cloudCover = 1 - state.clearSky;
       const clear = state.clearSky * state.day * (1 - state.haze);
       uniforms.top.value.copy(state.skyTop).lerp(clearTop, clear);
       uniforms.horizon.value.copy(state.skyHorizon).lerp(clearHorizon, clear);
