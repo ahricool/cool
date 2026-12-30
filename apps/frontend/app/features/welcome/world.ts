@@ -209,7 +209,12 @@ export function mountWelcomeWorld(
     shared.rim.value
       .copy(state.skyColor)
       .multiplyScalar(0.05 + state.day * 0.13);
-    sky.update(time, sampleHour?.() ?? hourNow, state.clearSky);
+    sky.update(
+      time,
+      sampleHour?.() ?? hourNow,
+      state.clearSky,
+      composer ? bloomStrength : 0,
+    );
     life.update(time, state.day);
     daylight.flicker(time);
     const flame =
@@ -284,6 +289,7 @@ export function mountWelcomeWorld(
       if (glow && !bloom) {
         const size = renderer.getDrawingBufferSize(new THREE.Vector2());
         bloom = new UnrealBloomPass(size, 0, 0.55, 0.82);
+        sky.configureBloom(bloom.materialHighPassFilter, camera);
         composer.insertPass(bloom, 1);
       }
       if (bloom) {
