@@ -514,3 +514,182 @@ test.describe('touch camera', () => {
       .toBe(false);
   });
 });
+
+test.describe('edge-to-edge welcome', () => {
+  test.use({
+    isMobile: true,
+    hasTouch: true,
+    deviceScaleFactor: 3,
+    viewport: { width: 393, height: 852 },
+  });
+
+  test('the browser tint follows the visible sky and shared rain and snow cover', async ({
+    page,
+  }) => {
+    await themeFixture(page);
+    await page.clock.setFixedTime(new Date('2026-01-01T08:30:00Z'));
+    await page.goto('/');
+    await sceneReady(page);
+    const meta = page.locator('meta[name=theme-color]');
+    const tint = () => meta.getAttribute('content');
+    await expect(meta).not.toHaveAttribute('content', '#fff1f6');
+    const noon = await tint();
+    await page.locator('.doll-toggle').click();
+    await page.getByRole('button', { name: '小雨' }).click();
+    await expect.poll(tint).not.toBe(noon);
+    const overcast = await tint();
+    await page.getByRole('button', { name: '晴天' }).click();
+    await expect.poll(tint).toBe(noon);
+    await page.getByRole('button', { name: '下雪' }).click();
+    await expect.poll(tint).toBe(overcast);
+    await page.locator('#scene-time').fill('0');
+    await expect.poll(tint).not.toBe(overcast);
+    const night = await tint();
+    expect(night).toMatch(/^#[0-9a-f]{6}$/);
+    const rgb = night!
+      .slice(1)
+      .match(/../g)!
+      .map((hex) => parseInt(hex, 16));
+    for (const selector of ['html', 'body', '.welcome-world'])
+      await expect(page.locator(selector)).toHaveCSS(
+        'background-color',
+        `rgb(${rgb.join(', ')})`,
+      );
+  });
+
+  test('only the controls follow the safe area across rotation and resize', async ({
+    page,
+    browserName,
+  }) => {
+    test.setTimeout(90000);
+    await themeFixture(page);
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const client =
+      browserName === 'chromium'
+        ? await page.context().newCDPSession(page)
+        : undefined;
+    await page.goto('/');
+    await sceneReady(page);
+    const viewport = page.locator('meta[name=viewport]');
+    await expect(viewport).toHaveCount(1);
+    await expect(viewport).toHaveAttribute('content', /viewport-fit=cover/);
+    await expect(
+      page.locator('meta[name=mobile-web-app-capable]'),
+    ).toHaveAttribute('content', 'yes');
+    if (browserName === 'webkit') {
+      await expect(
+        page.locator('meta[name=apple-mobile-web-app-status-bar-style]'),
+      ).toHaveAttribute('content', 'black-translucent');
+    }
+    const manifest = await page
+      .locator('link[rel=manifest]')
+      .getAttribute('href');
+    const response = await page.request.get(manifest!);
+    expect(await response.json()).toMatchObject({
+      start_url: '/',
+      display: 'standalone',
+    });
+    if (client) {
+      await client.send('Page.enable');
+      expect((await client.send('Page.getAppManifest')).errors).toEqual([]);
+    }
+    const toggle = page.locator('.doll-toggle');
+    const check = async (
+      top: number,
+      right: number,
+      bottom: number,
+      left: number,
+    ) => {
+      if (client) {
+        await client.send('Emulation.setSafeAreaInsetsOverride', {
+          insets: { top, right, bottom, left },
+        });
+      } else {
+        // Desktop WebKit lacks an OS cutout. Supply only the platform inputs.
+        await page.locator('.welcome-safe').evaluate(
+          (node, insets) => {
+            for (const [side, value] of Object.entries(insets))
+              (node as HTMLElement).style.setProperty(
+                `--safe-${side}`,
+                `${value}px`,
+              );
+          },
+          { top, right, bottom, left },
+        );
+      }
+      const { width, height } = page.viewportSize()!;
+      await expect
+        .poll(() => page.locator('.welcome-canvas canvas').boundingBox())
+        .toEqual({ x: 0, y: 0, width, height });
+      await expect
+        .poll(() =>
+          page
+            .locator('.welcome-canvas canvas')
+            .evaluate((el: HTMLCanvasElement) => [el.width, el.height]),
+        )
+        .toEqual([width, height]);
+      await expect
+        .poll(() =>
+          page.locator('.doll-toggle, .ema').evaluateAll(
+            (nodes, insets) =>
+              nodes.every((node) => {
+                const r = node.getBoundingClientRect();
+                return (
+                  r.width > 0 &&
+                  r.left >= insets.left &&
+                  r.right <= innerWidth - insets.right &&
+                  r.top >= insets.top &&
+                  r.bottom <= innerHeight - insets.bottom
+                );
+              }),
+            { left, right, top, bottom },
+          ),
+        )
+        .toBe(true);
+    };
+    await check(59, 0, 34, 0);
+    await toggle.click();
+    await expect(page.locator('.ema')).toHaveCount(3);
+    await check(59, 0, 34, 0);
+    await page.setViewportSize({ width: 852, height: 393 });
+    await check(0, 59, 21, 59);
+    await page.setViewportSize({ width: 740, height: 280 });
+    await check(0, 40, 24, 0);
+    await toggle.click();
+    await check(0, 40, 24, 0);
+    // Same viewport and same safe width, but the cutout changes sides.
+    // The invisible button follows CSS even if the WebGL overlay goes stale.
+    const corner = () =>
+      page.screenshot({
+        clip: { x: 540, y: 0, width: 200, height: 100 },
+        scale: 'css',
+      });
+    const before = await corner();
+    const buttonX = (await toggle.boundingBox())!.x;
+    await check(0, 0, 24, 40);
+    await expect
+      .poll(async () => (await toggle.boundingBox())!.x)
+      .toBeCloseTo(buttonX + 40, 1);
+    await expect.poll(async () => (await corner()).equals(before)).toBe(false);
+    await page.setViewportSize({ width: 412, height: 915 });
+    await check(32, 0, 24, 0);
+    await check(66, 0, 34, 0);
+    await openHome(page);
+    await expect(page.locator('.story-card')).toBeVisible();
+    await expect(viewport).toHaveAttribute(
+      'content',
+      'width=device-width, initial-scale=1',
+    );
+    await expect(
+      page.locator(
+        'link[rel=manifest],meta[name=theme-color],meta[name*=mobile-web-app]',
+      ),
+    ).toHaveCount(0);
+    await expect(page.locator('html')).not.toHaveAttribute(
+      'style',
+      /--welcome-sky/,
+    );
+    expect(errors).toEqual([]);
+  });
+});
