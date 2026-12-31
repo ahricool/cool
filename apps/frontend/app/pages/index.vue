@@ -162,7 +162,9 @@ onMounted(async () => {
     const { mountWelcomeWorld } = await import('~/features/welcome/world');
     if (loading.signal.aborted || !host.value) return;
     // Start at the same point in the hourly cycle after a reload.
-    hour.value = ((Date.now() % DAY_MS) / DAY_MS) * 24;
+    const previewNight =
+      import.meta.dev && new URLSearchParams(location.search).has('night');
+    hour.value = previewNight ? 0 : ((Date.now() % DAY_MS) / DAY_MS) * 24;
     world = await mountWelcomeWorld(
       host.value,
       () => {
@@ -176,6 +178,7 @@ onMounted(async () => {
       sampleHour,
     );
     if (loading.signal.aborted) return world.dispose();
+    if (previewNight) toggleClock();
     state.value = 'ready';
     // The range can lose focus or disappear before the pointer is released.
     const options = { signal: loading.signal };
