@@ -169,11 +169,13 @@ export async function loadSparkleModel(
     const isFaceMesh = source.name === '脸';
     const skin = source.name === '皮肤' || isFaceMesh;
     const fill = face ? 0.69 : skin ? 0.56 : 0;
+    // At the horizon dayInk reaches 0.639, ending both adjustments by sunrise.
+    const night = '1. - smoothstep(.55, .639, dayInk)';
+    const saturation = fill ? '1.53' : `mix(1.94, 2.30, ${night})`;
     // Keep a hint of blush in the shadows, with most warmth from nearby lanterns.
-    // At the horizon dayInk reaches 0.639, ending the lift by sunrise.
     const nightLift = skin
       ? `if (dayInk < .639) {
-        float night = 1. - smoothstep(.55, .639, dayInk);
+        float night = ${night};
         float lamp = 0.;
         #if NUM_POINT_LIGHTS > 0
           vec3 skinNormal = normalize(normal);
@@ -216,11 +218,9 @@ export async function loadSparkleModel(
         `vec3 paint = diffuseColor.rgb * mix(vec3(.36,.40,.63), vec3(1.0,.93,.92),smoothstep(.55,1.,dayInk));
         outgoingLight = mix(outgoingLight + diffuseColor.rgb * .05, paint, ${fill.toFixed(2)});
         float luma = dot(outgoingLight, vec3(.2126,.7152,.0722));
-        outgoingLight = max(mix(vec3(luma),outgoingLight, ${fill ? '1.53' : '1.94'}),0.);
+        outgoingLight = max(mix(vec3(luma),outgoingLight, ${saturation}),0.);
         outgoingLight = pow(outgoingLight, vec3(${fill ? '1.12' : '1.3'}));
         ${nightLift}
-        // Emit the painted colour after shading so dark fabric keeps its detail.
-        outgoingLight += diffuseColor.rgb * .20;
         ${
           isHair
             ? `float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
