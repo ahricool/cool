@@ -16,7 +16,6 @@ export function cedar(
     [0.42, 0.75, 2.7],
     [0.24, 0.6, 3.12],
   ] as const;
-  const shoot = pineShoot();
   const foliage = seeded(1 + Math.abs(Math.round(x * 12973 + z * 5737)));
   tiers.forEach(([r, h, at], i) => {
     b.cylinder(
@@ -75,6 +74,9 @@ function pineShoot() {
   return geo;
 }
 
+// ToonBuilder reads the source without baking instance transforms into it.
+const shoot = pineShoot();
+
 export function pine(
   b: ToonBuilder,
   x: number,
@@ -84,7 +86,6 @@ export function pine(
   outward?: number,
 ) {
   const random = seeded(1 + Math.abs(Math.round(x * 39217 + z * 7817)));
-  const shoot = pineShoot();
   // Lean across the lip. The upper fork curves back towards the light.
   const frame = new THREE.Matrix4()
     .makeRotationY(

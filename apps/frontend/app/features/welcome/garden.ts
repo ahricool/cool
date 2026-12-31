@@ -31,7 +31,13 @@ import {
   buildTemizuya,
   buildTorii,
 } from './structures';
-import { createRamp, createSharedUniforms, seeded, ToonBuilder } from './toon';
+import {
+  createRamp,
+  createSharedUniforms,
+  seeded,
+  ToonBuilder,
+  createToonGroup,
+} from './toon';
 
 type Random = () => number;
 const pick = <T>(random: Random, items: readonly T[]) =>
@@ -852,10 +858,7 @@ function plantSummit(b: ToonBuilder) {
 }
 
 /** Static, asset-free shrine miniature; static geometry is batched by material. */
-export function createWelcomeGarden(
-  shared = createSharedUniforms(),
-  ramp: THREE.Texture = createRamp(),
-) {
+export function buildGardenBatches() {
   const b = new ToonBuilder();
   const site = seeded(20261023);
 
@@ -908,7 +911,15 @@ export function createWelcomeGarden(
   scatter(b, random);
   plantSummit(b);
   buildCats(b);
-  const root = b.build(shared, ramp);
+  return b.batches();
+}
+
+export function createWelcomeGarden(
+  shared = createSharedUniforms(),
+  ramp: THREE.Texture = createRamp(),
+  batches = buildGardenBatches(),
+) {
+  const root = createToonGroup(batches, shared, ramp);
   root.name = 'welcome-garden';
   return root;
 }

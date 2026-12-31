@@ -18,7 +18,7 @@ import { createSparkle } from './sparkle';
 import { createSky } from './sky';
 import { createTwoFingerGesture } from './two-finger';
 import { canStand, surfaceAt } from './walk';
-import { createRamp, createSharedUniforms } from './toon';
+import { createRamp, createSharedUniforms, type ToonBatch } from './toon';
 
 import {
   createWelcomeCamera,
@@ -59,13 +59,14 @@ export interface WelcomeWorld {
   setWeather(weather: Weather): void;
 }
 
-export function mountWelcomeWorld(
+export async function mountWelcomeWorld(
   host: HTMLElement,
   unavailable: () => void,
+  loading: { garden: Promise<ToonBatch[] | undefined>; signal: AbortSignal },
   /** Controls anchoring the sun doll and the suspended ema chain. */
   menuControls?: HTMLElement,
   sampleHour?: () => number,
-): WelcomeWorld {
+): Promise<WelcomeWorld> {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const mobile =
     host.clientWidth < 700 ||
@@ -534,25 +535,23 @@ export function mountWelcomeWorld(
   try {
     sky = createSky(shared, mobile);
     landscape = createLandscape(shared, ramp, mobile);
+    // Include partially built resources in dispose() if the route changes
+    // or the WebGL context is lost while the worker is still running.
+    scene.add(sky.root, landscape.root);
+    const batches = await loading.garden;
+    if (loading.signal.aborted || renderer.getContext().isContextLost())
+      throw new Error('Welcome scene initialization cancelled');
     life = createGardenLife(shared, ramp, mobile, landscape.ledges);
     sparkle = createSparkle(mobile);
     rain = createRain(mobile);
     snow = createSnow(mobile);
-    const garden = createWelcomeGarden(shared, ramp);
+    const garden = createWelcomeGarden(shared, ramp, batches);
     ground = [...garden.children, ...landscape.peak.children].filter(
       (object): object is THREE.Mesh =>
         object instanceof THREE.Mesh &&
         object.material instanceof THREE.MeshToonMaterial,
     );
-    scene.add(
-      sky.root,
-      landscape.root,
-      garden,
-      life.root,
-      sparkle.root,
-      rain.root,
-      snow.flakes,
-    );
+    scene.add(garden, life.root, sparkle.root, rain.root, snow.flakes);
     landscape.reflection.include(sky.root);
     landscape.reflection.includeGarden(garden);
     for (const child of scene.children)

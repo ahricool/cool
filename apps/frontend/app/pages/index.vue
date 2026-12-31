@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadGarden } from '~/features/welcome/load-garden';
 import type { WelcomeWorld, Weather } from '~/features/welcome/world';
 
 definePageMeta({ layout: false });
@@ -16,7 +17,7 @@ const timeValue = computed(() => {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 });
 let world: WelcomeWorld | undefined;
-let cancelled = false;
+const loading = new AbortController();
 watch(hour, (value) => world?.setHour(value));
 // A manual choice restarts the countdown to the next weather roll.
 const WEATHER_MS = 60 * 1000;
@@ -113,11 +114,12 @@ function syncTint() {
 }
 onMounted(async () => {
   try {
+    const garden = loadGarden(loading.signal);
     const { mountWelcomeWorld } = await import('~/features/welcome/world');
-    if (cancelled || !host.value) return;
+    if (loading.signal.aborted || !host.value) return;
     // Start at the same point in the hourly cycle after a reload.
     hour.value = ((Date.now() % DAY_MS) / DAY_MS) * 24;
-    world = mountWelcomeWorld(
+    world = await mountWelcomeWorld(
       host.value,
       () => {
         state.value = 'unavailable';
@@ -125,9 +127,11 @@ onMounted(async () => {
         clearInterval(tintTimer);
         tint.value = '#fff1f6';
       },
+      { garden, signal: loading.signal },
       controls.value,
       sampleHour,
     );
+    if (loading.signal.aborted) return world.dispose();
     state.value = 'ready';
     syncTint();
     tintTimer = setInterval(syncTint, 500);
@@ -135,11 +139,14 @@ onMounted(async () => {
     motion.addEventListener('change', syncClock);
     syncClock();
   } catch {
-    if (!cancelled) state.value = 'unavailable';
+    if (!loading.signal.aborted) {
+      loading.abort();
+      state.value = 'unavailable';
+    }
   }
 });
 onBeforeUnmount(() => {
-  cancelled = true;
+  loading.abort();
   motion?.removeEventListener('change', syncClock);
   clearInterval(clock);
   clearInterval(tintTimer);

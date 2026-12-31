@@ -13,9 +13,7 @@ const assets = resolve(
 const worldChunk = readdirSync(assets).find(
   (file) =>
     file.endsWith('.js') &&
-    readFileSync(resolve(assets, file), 'utf8').includes(
-      'Unable to build garden geometry',
-    ),
+    readFileSync(resolve(assets, file), 'utf8').includes('welcome-haze-'),
 );
 if (!worldChunk)
   throw new Error('Build the welcome scene before running browser tests');
@@ -108,6 +106,96 @@ for (const themeId of ['default', 'ury']) {
     await expect(page.locator(`[data-theme-root="${themeId}"]`)).toBeVisible();
   });
 }
+
+test('the garden worker returns geometry and terminates before the menu opens', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  await page.addInitScript(() => {
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (!String(url).includes('garden.worker')) return;
+        this.addEventListener('message', ({ data }) => {
+          if (
+            data.some(
+              (batch: { position: Float32Array }) =>
+                batch.position instanceof Float32Array,
+            )
+          )
+            performance.mark('garden-received');
+        });
+        const terminate = this.terminate.bind(this);
+        this.terminate = () => {
+          performance.mark('garden-terminated');
+          terminate();
+        };
+      }
+    };
+  });
+  await page.goto('/');
+  await sceneReady(page);
+  expect(
+    await page.evaluate(() =>
+      performance
+        .getEntriesByType('mark')
+        .map((mark) => mark.name)
+        .filter((name) => name.startsWith('garden-')),
+    ),
+  ).toEqual(['garden-received', 'garden-terminated']);
+});
+
+test('the garden builds locally if the worker script fails to load', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  let blocked = false;
+  await page.route('**/garden.worker-*.js', async (route) => {
+    blocked = true;
+    await route.abort();
+  });
+  await page.goto('/');
+  await sceneReady(page);
+  expect(blocked).toBe(true);
+  await expect(page.locator('.welcome-canvas canvas')).toBeVisible();
+});
+
+test('leaving during garden generation stops the worker and skips the fallback', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  await page.addInitScript(() => {
+    // Keep the worker pending without holding an HTTP request open.
+    window.Worker = class extends Worker {
+      constructor() {
+        super(
+          URL.createObjectURL(
+            new Blob(['// pending'], { type: 'text/javascript' }),
+          ),
+        );
+        performance.mark('garden-started');
+      }
+      terminate() {
+        performance.mark('garden-stopped');
+        super.terminate();
+      }
+    };
+  });
+  await page.goto('/');
+  await page.waitForFunction(
+    () => performance.getEntriesByName('garden-started').length,
+  );
+  await openHome(page);
+  await expect(page.locator('.story-card')).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => performance.getEntriesByName('garden-stopped').length,
+      ),
+    )
+    .toBe(1);
+  await expect(page.locator('.welcome-canvas canvas')).toHaveCount(0);
+});
 
 test('WebGL failure leaves only the pink background, including narrow screens', async ({
   page,
@@ -211,7 +299,11 @@ test('direct traditional entry does not fetch the welcome Three.js chunk', async
   await page.goto('/home');
   await expect(page.locator('.story-card')).toBeVisible();
   expect(
-    scripts.some((url) => new URL(url).pathname.endsWith('/' + worldChunk)),
+    scripts.some(
+      (url) =>
+        new URL(url).pathname.endsWith('/' + worldChunk) ||
+        url.includes('garden.worker'),
+    ),
   ).toBe(false);
   await page.goto('/posts/fixture-post');
   await expect(page.locator('.post-header')).toBeVisible();

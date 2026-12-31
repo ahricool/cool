@@ -1,6 +1,5 @@
 import { windGlsl } from './wind';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /** Bright anime palette; shadows come from cool sky light, not darker albedo. */
 export const palette = {
@@ -321,13 +320,6 @@ function inkFor(tone: Tone) {
     .lerp(new THREE.Color(0x3a2433), 0.45);
 }
 
-function paint(geometry: THREE.BufferGeometry, color: THREE.Color) {
-  const count = geometry.getAttribute('position').count;
-  const colors = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) color.toArray(colors, i * 3);
-  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-}
-
 /** Averaged normals along shared corners close the hull at hard edges. */
 function smoothNormals(geometry: THREE.BufferGeometry) {
   const position = geometry.getAttribute('position');
@@ -348,12 +340,7 @@ function smoothNormals(geometry: THREE.BufferGeometry) {
     if (sum.lengthSq() < 1e-8) sum.fromBufferAttribute(normal, i);
     sum.normalize().toArray(smooth, i * 3);
   }
-  const outline = new THREE.BufferGeometry();
-  outline.setAttribute('position', position.clone());
-  outline.setAttribute('smoothNormal', new THREE.BufferAttribute(smooth, 3));
-  const dangle = geometry.getAttribute('dangle');
-  if (dangle) outline.setAttribute('dangle', dangle.clone());
-  return outline;
+  return new THREE.BufferAttribute(smooth, 3);
 }
 
 export interface PartOptions {
@@ -366,13 +353,154 @@ export interface PartOptions {
   dangle?: [number, number, number, number];
 }
 
+type Attribute = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
+
+interface Piece {
+  position: Attribute;
+  normal: Attribute;
+  index: THREE.BufferAttribute | null;
+  cliffFace?: Attribute;
+  matrix?: THREE.Matrix4;
+  color: THREE.Color;
+  dangle?: PartOptions['dangle'];
+}
+
+/** Plain typed arrays can move from the garden worker without copying. */
+export interface ToonBatch {
+  key: string;
+  outline: boolean;
+  position: Float32Array;
+  normal: Float32Array;
+  color: Float32Array;
+  index?: Uint16Array | Uint32Array;
+  dangle?: Float32Array;
+  cliffFace?: Float32Array;
+}
+
+// The fast path assumes contiguous float data. Interleaved or normalized
+// attributes need their stride, offset and component conversion applied.
+function copyAttribute(
+  source: Attribute,
+  target: Float32Array,
+  offset: number,
+) {
+  if (source instanceof THREE.BufferAttribute && !source.normalized) {
+    target.set(source.array, offset);
+    return;
+  }
+  for (let i = 0; i < source.count; i++)
+    for (let j = 0; j < source.itemSize; j++)
+      target[offset++] = source.getComponent(i, j);
+}
+
+// Allocate once per draw call. Repeated leaves and pine shoots share their
+// source attributes until we bake each transform into its final vertex range.
+function mergePieces(
+  key: string,
+  pieces: Piece[],
+  outline: boolean,
+): ToonBatch {
+  const count = pieces.reduce((n, p) => n + p.position.count, 0);
+  const indices = pieces.reduce((n, p) => n + (p.index?.count ?? 0), 0);
+  const position = new Float32Array(count * 3);
+  const normal = new Float32Array(count * 3);
+  const color = new Float32Array(count * 3);
+  const index = indices
+    ? count > 65535
+      ? new Uint32Array(indices)
+      : new Uint16Array(indices)
+    : undefined;
+  const dangle = pieces[0]!.dangle ? new Float32Array(count * 4) : undefined;
+  const cliffFace = pieces[0]!.cliffFace
+    ? new Float32Array(count * 4)
+    : undefined;
+  const normalMatrix = new THREE.Matrix3();
+  let offset = 0,
+    cursor = 0;
+  for (const p of pieces) {
+    const start = offset * 3,
+      stop = start + p.position.count * 3;
+    copyAttribute(p.position, position, start);
+    copyAttribute(p.normal, normal, start);
+    if (p.matrix) {
+      normalMatrix.getNormalMatrix(p.matrix);
+      new THREE.BufferAttribute(position.subarray(start, stop), 3).applyMatrix4(
+        p.matrix,
+      );
+      new THREE.BufferAttribute(
+        normal.subarray(start, stop),
+        3,
+      ).applyNormalMatrix(normalMatrix);
+    }
+    if (index && p.index)
+      for (let i = 0; i < p.index.count; i++)
+        index[cursor++] = offset + p.index.getX(i);
+    if (cliffFace && p.cliffFace)
+      copyAttribute(p.cliffFace, cliffFace, offset * 4);
+    const end = offset + p.position.count;
+    for (let i = offset; i < end; i++) p.color.toArray(color, i * 3);
+    if (dangle && p.dangle)
+      for (let i = offset; i < end; i++) dangle.set(p.dangle, i * 4);
+    offset = end;
+  }
+  return { key, outline, position, normal, color, index, dangle, cliffFace };
+}
+
+export function createToonGroup(
+  batches: ToonBatch[],
+  shared: SharedUniforms,
+  ramp: THREE.Texture,
+  castShadow = true,
+) {
+  const root = new THREE.Group();
+  for (const batch of batches) {
+    const { key, outline, position, normal, color, index, dangle, cliffFace } =
+      batch;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute(
+      outline ? 'smoothNormal' : 'normal',
+      new THREE.BufferAttribute(normal, 3),
+    );
+    geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    if (index) geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    if (dangle)
+      geometry.setAttribute('dangle', new THREE.BufferAttribute(dangle, 4));
+    if (cliffFace)
+      geometry.setAttribute(
+        'cliffFace',
+        new THREE.BufferAttribute(cliffFace, 4),
+      );
+    const [motion, tone] = key.split('|') as [
+      Motion,
+      Tone | 'cliff' | undefined,
+    ];
+    const lit = tone && tone !== 'cliff' && glowing.has(tone);
+    const material = outline
+      ? outlineMaterial(shared, motion)
+      : toonMaterial(
+          tone ?? `paint-${motion}`,
+          ramp,
+          shared,
+          motion,
+          lit ? (emissiveFor[tone] ?? palette[tone]) : undefined,
+        );
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = outline ? `ink-${motion}` : material.name;
+    mesh.castShadow = !outline && castShadow;
+    mesh.receiveShadow = !outline;
+    root.add(mesh);
+  }
+  return root;
+}
+
 /**
  * Collects transformed primitives and merges them into a handful of meshes:
  * one painted fill and one ink hull per kind of motion, plus glowing parts.
  */
 export class ToonBuilder {
-  private readonly fills = new Map<string, THREE.BufferGeometry[]>();
-  private readonly hulls = new Map<string, THREE.BufferGeometry[]>();
+  private readonly fills = new Map<string, Piece[]>();
+  private readonly hulls = new Map<string, Piece[]>();
   private readonly matrix = new THREE.Matrix4();
   private readonly quaternion = new THREE.Quaternion();
   private readonly euler = new THREE.Euler();
@@ -407,11 +535,7 @@ export class ToonBuilder {
     // separate triangle corners for their normals.
     const keepIndex = !outline && blossoms.has(tone);
     const piece =
-      geometry.index && !keepIndex ? geometry.toNonIndexed() : geometry.clone();
-    geometry.dispose();
-    for (const name of Object.keys(piece.attributes))
-      if (name !== 'position' && name !== 'normal' && name !== 'cliffFace')
-        piece.deleteAttribute(name);
+      geometry.index && !keepIndex ? geometry.toNonIndexed() : geometry;
     if (!piece.getAttribute('normal')) piece.computeVertexNormals();
     this.matrix.compose(
       new THREE.Vector3(x, y, z),
@@ -419,16 +543,6 @@ export class ToonBuilder {
       new THREE.Vector3(...scale),
     );
     if (this.parentMatrix) this.matrix.premultiply(this.parentMatrix);
-    piece.applyMatrix4(this.matrix);
-    const count = piece.getAttribute('position').count;
-    if (dangle)
-      piece.setAttribute(
-        'dangle',
-        new THREE.BufferAttribute(
-          new Float32Array(count * 4).map((_, i) => dangle[i % 4]!),
-          4,
-        ),
-      );
     const motion: Motion = dangle
       ? 'dangle'
       : !still && swaying.has(tone)
@@ -441,13 +555,25 @@ export class ToonBuilder {
         : blossoms.has(tone)
           ? `${motion}|blossom`
           : motion;
-    paint(piece, new THREE.Color(palette[tone]));
-    // Three.js cannot merge indexed and unindexed geometry in one batch.
+    // Outlines use rounded world-space positions to find shared corners.
+    const source = outline ? piece.clone().applyMatrix4(this.matrix) : piece;
+    const part: Piece = {
+      position: source.getAttribute('position'),
+      normal: source.getAttribute('normal'),
+      index: source.index,
+      cliffFace: source.getAttribute('cliffFace'),
+      matrix: outline ? undefined : this.matrix.clone(),
+      color: new THREE.Color(palette[tone]),
+      dangle,
+    };
     const key = piece.index ? fill + '|indexed' : fill;
-    (this.fills.get(key) ?? this.fills.set(key, []).get(key)!).push(piece);
+    (this.fills.get(key) ?? this.fills.set(key, []).get(key)!).push(part);
     if (outline) {
-      const hull = smoothNormals(piece);
-      paint(hull, inkFor(tone));
+      const hull = {
+        ...part,
+        normal: smoothNormals(source),
+        color: inkFor(tone),
+      };
       (this.hulls.get(motion) ?? this.hulls.set(motion, []).get(motion)!).push(
         hull,
       );
@@ -558,50 +684,23 @@ export class ToonBuilder {
     this.part(geometry, tone, x, top, z, options);
   }
 
+  batches() {
+    const batches: ToonBatch[] = [];
+    for (const [key, pieces] of this.fills)
+      batches.push(mergePieces(key, pieces, false));
+    for (const [key, pieces] of this.hulls)
+      batches.push(mergePieces(key, pieces, true));
+    this.fills.clear();
+    this.hulls.clear();
+    return batches;
+  }
+
   build(
     shared: SharedUniforms,
     ramp: THREE.Texture = createRamp(),
     { castShadow = true } = {},
   ) {
-    const root = new THREE.Group();
-    const merge = (pieces: THREE.BufferGeometry[]) => {
-      const merged = mergeGeometries(pieces);
-      pieces.forEach((piece) => piece.dispose());
-      if (!merged) throw new Error('Unable to build garden geometry');
-      return merged;
-    };
-    for (const [key, pieces] of this.fills) {
-      const [motion, tone] = key.split('|') as [
-        Motion,
-        Tone | 'cliff' | undefined,
-      ];
-      const lit = tone && tone !== 'cliff' && glowing.has(tone);
-      const mesh = new THREE.Mesh(
-        merge(pieces),
-        toonMaterial(
-          tone ?? `paint-${motion}`,
-          ramp,
-          shared,
-          motion,
-          lit ? (emissiveFor[tone] ?? palette[tone]) : undefined,
-        ),
-      );
-      mesh.name = mesh.material.name;
-      mesh.castShadow = castShadow;
-      mesh.receiveShadow = true;
-      root.add(mesh);
-    }
-    for (const [motion, pieces] of this.hulls) {
-      const mesh = new THREE.Mesh(
-        merge(pieces),
-        outlineMaterial(shared, motion as Motion),
-      );
-      mesh.name = `ink-${motion}`;
-      root.add(mesh);
-    }
-    this.fills.clear();
-    this.hulls.clear();
-    return root;
+    return createToonGroup(this.batches(), shared, ramp, castShadow);
   }
 }
 
