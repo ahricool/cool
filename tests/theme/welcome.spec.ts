@@ -345,6 +345,9 @@ test('welcome controls follow the persisted reader language', async ({
   await sceneReady(page);
   await page.getByRole('button', { name: 'Toggle scene menu' }).click();
   await expect(page.getByRole('slider', { name: 'Time of day' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Pause time and weather' }),
+  ).toBeVisible();
   // Recreate the panel between paints, so the final controls have exactly
   // the same bounds and a ResizeObserver alone would miss the new buttons.
   await page
@@ -533,6 +536,89 @@ test('doll pull cord controls time and weather, supports keyboard and fits portr
   expect(errors).toEqual([]);
 });
 
+test('the clock pauses automatic time and weather without stopping the scene', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  await page.clock.install();
+  await page.clock.setFixedTime(new Date('2026-01-01T08:30:00Z'));
+  await page.goto('/');
+  await sceneReady(page);
+  await page.locator('.doll-toggle').click();
+  const clock = page.getByRole('button', { name: '暂停时间和天气' });
+  const slider = page.locator('#scene-time');
+  const rain = page.getByRole('button', { name: '小雨' });
+  await rain.click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(slider).not.toHaveAttribute('aria-valuetext', '12:00');
+  await page.clock.fastForward(40000);
+  await clock.click();
+  await expect(clock).toHaveAttribute('aria-pressed', 'true');
+  const held = await slider.getAttribute('aria-valuetext');
+  // Force the next weather roll to clear so a stray tick is observable.
+  await page.evaluate(() => {
+    Math.random = () => 0.8;
+  });
+  await page.clock.fastForward(90000);
+  await expect(slider).toHaveAttribute('aria-valuetext', held!);
+  await expect(rain).toHaveAttribute('aria-pressed', 'true');
+  // Compare two frames while the hour and weather are unchanged. A manual
+  // adjustment would itself redraw a fully frozen canvas.
+  const canvas = page.locator('.welcome-canvas canvas');
+  const before = await canvas.screenshot();
+  await expect
+    .poll(async () => (await canvas.screenshot()).equals(before))
+    .toBe(false);
+  await expect(slider).toHaveAttribute('aria-valuetext', held!);
+  await slider.fill('16');
+  await expect(slider).toHaveAttribute('aria-valuetext', '16:00');
+  await clock.press('Space');
+  await expect(clock).toHaveAttribute('aria-pressed', 'false');
+  await page.clock.fastForward(5000);
+  await expect(slider).not.toHaveAttribute('aria-valuetext', '16:00');
+  await expect(rain).toHaveAttribute('aria-pressed', 'true');
+  await page.clock.fastForward(17000);
+  await expect(page.getByRole('button', { name: '晴天' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+});
+
+test('manual time and weather adjustments preserve the pause across menu changes', async ({
+  page,
+}) => {
+  await themeFixture(page);
+  await page.goto('/');
+  await sceneReady(page);
+  const toggle = page.locator('.doll-toggle');
+  const clock = page.locator('.clock-toggle');
+  const slider = page.locator('#scene-time');
+  await toggle.click();
+  await clock.click();
+  await page.getByRole('button', { name: '下雪' }).click();
+  const bounds = (await slider.boundingBox())!;
+  const y = bounds.y + bounds.height / 2;
+  await page.mouse.move(bounds.x + 10, y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width + 12, y, { steps: 8 });
+  await page.mouse.up();
+  await expect(slider).toHaveValue('24');
+  await toggle.click();
+  await toggle.click();
+  await expect(clock).toHaveAttribute('aria-pressed', 'true');
+  await expect(slider).toHaveValue('24');
+  await expect(page.getByRole('button', { name: '下雪' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await slider.press('Home');
+  await slider.press('ArrowRight');
+  await expect(slider).toHaveAttribute('aria-valuetext', '00:06');
+  await clock.click();
+  await expect(slider).not.toHaveAttribute('aria-valuetext', '00:06');
+});
+
 test('the scene clock follows live changes to reduced motion', async ({
   page,
 }) => {
@@ -553,6 +639,15 @@ test('the scene clock follows live changes to reduced motion', async ({
   await expect(slider).toHaveAttribute('aria-valuetext', '14:00');
   await page.clock.fastForward(3000);
   await expect(slider).toHaveAttribute('aria-valuetext', '14:00');
+
+  // Closing the panel during a drag can remove the input before pointerup.
+  await slider.dispatchEvent('pointerdown', { pointerId: 42, isPrimary: true });
+  const toggle = page.locator('.doll-toggle');
+  await toggle.evaluate((el: HTMLButtonElement) => el.click());
+  await expect(slider).toHaveCount(0);
+  await toggle.evaluate((el: HTMLButtonElement) => el.click());
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(slider).not.toHaveAttribute('aria-valuetext', '14:00');
 });
 
 test.describe('touch camera', () => {
