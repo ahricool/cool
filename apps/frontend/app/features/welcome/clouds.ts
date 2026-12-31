@@ -163,7 +163,7 @@ function cloudNoise() {
 
 const daylight = [0x59a8e8, 0xeaffff];
 const twilight = [0xa58abf, 0xffe4be];
-const moonlight = [0x253464, 0x657fba];
+const moonlight = [0x172f4b, 0x50769a];
 const overcast = [0x7688a8, 0xc5d4e2];
 
 export function createClouds(shared: SharedUniforms, mobile: boolean) {

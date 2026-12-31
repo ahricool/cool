@@ -58,12 +58,13 @@ export function daylightAt(hour: number, wet = 0) {
     sunIntensity: day * (1.15 + noon * 0.5) * (1 - wet * 0.65),
     /** Cast shadows fade out as the clouds close in. */
     shadowStrength: 1 - wet,
-    skyColor: color(0x7086cf)
+    // Keep moonlit surfaces less saturated than the sky behind them.
+    skyColor: color(0x8290b2)
       .lerp(color(0xc3d3ff), day)
       .lerp(color(0xf2b9cf), dusk * 0.8)
       .lerp(color(0xffe5bc), morning * 0.73)
       .lerp(overcast, veil * 0.3),
-    groundColor: color(0x403c6a).lerp(color(0xd9c4b3), day),
+    groundColor: color(0x594655).lerp(color(0xd9c4b3), day),
     ambientIntensity: 1.15 + day * 0.4,
     moonIntensity: (1 - day) * 0.75,
     // Match the disc's bearing, but lift the light above the roofs so their
@@ -77,17 +78,17 @@ export function daylightAt(hour: number, wet = 0) {
     moonShadowStrength: 0.48 * smooth(-altitude, 0.08, 0.36) * (1 - wet),
     lampIntensity: (1 - day) * 2.4,
     // Clear blue daylight cools the distant ridges. Dusk warms the horizon.
-    skyTop: color(0x0f1a3e)
+    skyTop: color(0x0d1a32)
       .lerp(color(0x468fde), day)
       .lerp(color(0x6d76d0), dusk * 0.75)
       .lerp(overcast, veil * 0.55),
-    skyHorizon: color(0x2b3c78)
+    skyHorizon: color(0x173456)
       .lerp(color(0x91e2fa), day)
       .lerp(color(0xffa58c), dusk)
       .lerp(color(0xffde9d), morning * 0.86)
       .lerp(color(0xff907e), evening * 0.62)
       .lerp(color(0xc9d0da), veil * 0.5),
-    skyMist: color(0x3a3a72)
+    skyMist: color(0x35445e)
       .lerp(color(0xbbe7f4), day)
       .lerp(color(0xff9fb0), dusk * 0.85)
       .lerp(color(0xffe8cb), morning * 0.85)
@@ -128,12 +129,12 @@ export function createDaylight(
   sun.shadow.normalBias = 0.035;
   sun.shadow.bias = -0.00014;
   const sky = new THREE.HemisphereLight();
-  const moon = new THREE.DirectionalLight(0x9db8ff, 0);
+  const moon = new THREE.DirectionalLight(0xbfc9e4, 0);
   // Only one light casts at a time, so both can reuse the same depth map.
   moon.shadow = sun.shadow;
   // The stone cap sits just above the flame. A shallow falloff keeps
   // the underside and lattice from blooming into a single white patch.
-  const lampStrength = 0.24;
+  const lampStrength = 0.32;
   const lamps = lanterns.map(({ x, y, z }) => {
     const light = new THREE.PointLight(0xffb45e, 0, 3.1, 0.55);
     light.position.set(x, y, z);

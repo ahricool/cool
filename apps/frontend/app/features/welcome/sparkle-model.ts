@@ -186,11 +186,13 @@ export async function loadSparkleModel(
           }
         #endif
         vec3 amber = .07 * outgoingLight + diffuseColor.rgb * vec3(.33, .155, .04) * min(lamp, 1.);
+        // Soften the blue cast even on lit skin, leaving amber highlights alone.
         float moonBlue = max(outgoingLight.b - outgoingLight.g, 0.);
+        vec3 warmth = moonBlue * vec3(.32, .08, -.55);
         float skinLuma = dot(outgoingLight, vec3(.2126, .7152, .0722));
         float shade = 1. - smoothstep(.16, .39, skinLuma);
-        vec3 blush = shade * (outgoingLight * vec3(.21, .09, .04) + moonBlue * vec3(.34, 0., -.42));
-        outgoingLight += night * mix(blush, amber, .75);
+        vec3 blush = shade * outgoingLight * vec3(.21, .09, .04);
+        outgoingLight += night * (warmth + mix(blush, amber, .75));
       }`
       : '';
     material.onBeforeCompile = (shader) => {
@@ -217,6 +219,8 @@ export async function loadSparkleModel(
         outgoingLight = max(mix(vec3(luma),outgoingLight, ${fill ? '1.53' : '1.94'}),0.);
         outgoingLight = pow(outgoingLight, vec3(${fill ? '1.12' : '1.3'}));
         ${nightLift}
+        // Emit the painted colour after shading so dark fabric keeps its detail.
+        outgoingLight += diffuseColor.rgb * .20;
         ${
           isHair
             ? `float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
