@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import type { Daylight } from './daylight';
 import { groundAt, roamSpots, terrace } from './layout';
-import { stepLength, walkSpeed, type Gesture } from './sparkle-motion';
+import {
+  createBlink,
+  stepLength,
+  walkSpeed,
+  type Gesture,
+} from './sparkle-motion';
 import type { SparkleModel } from './sparkle-model';
 import { seeded } from './toon';
 import { canStand, randomSpot, routeBetween, surfaceAt } from './walk';
@@ -147,8 +152,6 @@ export function createSparkle(mobile: boolean) {
     stride = 0,
     remaining = 0,
     stepping = 0,
-    blinkIn = 1.2,
-    blinkTime = -1,
     gaze = 0,
     gazeIn = 0.8,
     yaw = random() * Math.PI * 2,
@@ -156,6 +159,7 @@ export function createSparkle(mobile: boolean) {
     lookTimer = 0,
     // A visitor picked this spot: linger there before wandering on.
     summoned = false;
+  const blink = createBlink(random);
   let gesture: Gesture = 'petal';
   let gestureTime = 0;
   let fade = 1;
@@ -182,11 +186,14 @@ export function createSparkle(mobile: boolean) {
     elapsed = 0;
     if (next === 'idle') {
       idleFor = summoned ? 10 + random() * 3 : 3.35 + random() * 2.6;
-      const choice = random();
-      gesture =
-        summoned || choice < 0.34 ? 'rest' : choice < 0.67 ? 'petal' : 'laugh';
-      gestureTime = 0;
-      fade = 1;
+      // A very short click-to-walk can end before the arm has settled.
+      // Let the interrupted motion finish fading through the new idle.
+      if (!summoned) {
+        const choice = random();
+        gesture = choice < 0.34 ? 'rest' : choice < 0.67 ? 'petal' : 'laugh';
+        gestureTime = 0;
+        fade = 1;
+      }
       summoned = false;
     }
   }
@@ -218,8 +225,8 @@ export function createSparkle(mobile: boolean) {
       if (phase === 'idle' && !model) return;
       elapsed += dt;
       // Finish a gesture smoothly if a click interrupts it.
-      if (phase === 'walk') fade = Math.max(0, fade - dt / 0.36);
-      gestureTime += dt;
+      if (phase === 'walk' || fade < 1) fade = Math.max(0, fade - dt / 0.64);
+      gestureTime += dt * fade;
       // Ease in and out of the stride rather than snapping between poses.
 
       if (phase === 'idle') {
@@ -310,21 +317,6 @@ export function createSparkle(mobile: boolean) {
         gazeIn = 0.4 + random() * 1.4;
         gaze = (random() - 0.5) * 0.25;
       }
-      // Blinks every few seconds, now and then a double blink.
-      blinkIn -= dt;
-      if (blinkIn <= 0) {
-        blinkTime = 0;
-        blinkIn = random() < 0.2 ? 0.25 : 2 + random() * 3;
-      }
-      let blink = 0;
-      if (blinkTime >= 0) {
-        blinkTime += dt;
-        blink = Math.sin((blinkTime / 0.16) * Math.PI);
-        if (blinkTime >= 0.16) {
-          blinkTime = -1;
-          blink = 0;
-        }
-      }
       model.pose({
         x: position.x,
         y: height,
@@ -337,16 +329,9 @@ export function createSparkle(mobile: boolean) {
         gestureTime,
         gestureWeight: THREE.MathUtils.smoothstep(fade, 0, 1),
         time,
-        blink,
+        blink: blink(dt),
         look,
         gaze,
-        mood:
-          gesture === 'laugh' &&
-          fade > 0.5 &&
-          gestureTime > 0.78 &&
-          gestureTime < 2.44
-            ? 'happy'
-            : 'calm',
       });
     },
   };

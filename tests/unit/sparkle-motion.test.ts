@@ -3,10 +3,15 @@ import { test } from 'node:test';
 import { Quaternion, Vector3 } from 'three';
 import {
   ankleHeight,
+  blinkAt,
+  createBlink,
   footPath,
   gestureAt,
   legSolver,
+  relaxedMouthOffset,
   stepLength,
+  tailDrop,
+  tailSway,
 } from '../../apps/frontend/app/features/welcome/sparkle-motion';
 
 test('the heel, sole and toe stay grounded in turn as weight transfers', () => {
@@ -110,4 +115,101 @@ test('gestures ease in and out and can be interrupted by a new destination', () 
     assert.ok(values(1.4, 0).every((v) => v === 0));
     assert.equal(neutral[name], 0);
   }
+});
+
+test('resting lips are level and the correction stays around the mouth', () => {
+  // Sample the centre and both corners of the lip seam in sparkle.glb.
+  const centre = 14.9708 + relaxedMouthOffset(0, 14.9708, 0.9353);
+  for (const side of [-1, 1]) {
+    const corner = 14.9934 + relaxedMouthOffset(side * 0.1306, 14.9934, 0.8962);
+    assert.ok(Math.abs(centre - corner) < 0.002);
+    assert.ok(relaxedMouthOffset(side * 0.3, 14.985, 0.9) === 0);
+  }
+  assert.ok(relaxedMouthOffset(0, 15.2, 1) === 0);
+  assert.ok(relaxedMouthOffset(0, 14.985, 0.4) === 0);
+});
+
+test('only laughing releases the resting expression and interruptions fade it out', () => {
+  for (const gesture of ['rest', 'petal'] as const) {
+    assert.equal(gestureAt(gesture, 1.4).smile, 0);
+  }
+  assert.equal(gestureAt('laugh', 1.4).smile, 1);
+  assert.equal(gestureAt('laugh', 1.4, 0.5).smile, 0.5);
+  assert.equal(gestureAt('laugh', 1.4, 0).smile, 0);
+  assert.equal(gestureAt('laugh', 2.5).smile, 0);
+});
+
+test('blinks close faster than they reopen, with at most one repeat', () => {
+  assert.equal(blinkAt(0), 0);
+  assert.equal(blinkAt(0.1), 1);
+  assert.ok(blinkAt(0.05) > 1 - blinkAt(0.17));
+  assert.equal(blinkAt(0.27), 0);
+  for (const fps of [24, 30, 60, 120]) {
+    const blink = createBlink(() => 0);
+    let previous = 0,
+      closures = 0;
+    for (let i = 0; i < fps * 3; i++) {
+      const value = blink(1 / fps);
+      assert.ok(value >= 0 && value <= 1);
+      assert.equal(blink(0), value);
+      if (previous < 0.98 && value >= 0.98) closures++;
+      previous = value;
+    }
+    assert.equal(closures, 2);
+  }
+});
+
+test('forearm and fingers follow the shoulder and relax before it settles', () => {
+  for (const gesture of ['laugh', 'petal'] as const) {
+    for (const seconds of [0.7, 2.5]) {
+      const action = gestureAt(gesture, seconds);
+      assert.ok(action[gesture] > action.forearm);
+      assert.ok(action.forearm > action.hand && action.hand > 0);
+    }
+    assert.equal(gestureAt(gesture, 1.4).hand, 1);
+    assert.ok(Object.values(gestureAt(gesture, 3)).every((v) => v === 0));
+  }
+});
+
+test('twin tails hang below fixed ribbons without hooking the tips inward', () => {
+  assert.equal(tailDrop(0.12), 0);
+  const middle = tailDrop(0.65);
+  assert.ok(middle > 0.3 && middle < 0.4);
+  assert.ok(tailDrop(1) < 0 && tailDrop(1) > -middle / 2);
+  for (let i = 1; i <= 13; i++) {
+    assert.ok(Math.abs(tailDrop(i / 13) - tailDrop((i - 1) / 13)) < 0.19);
+  }
+});
+
+const idle = { time: 0, x: 0, z: 0, yaw: 0, walk: 0, stride: 0 };
+
+test('idle tails move gently with the same breeze in either facing direction', () => {
+  let min = 0;
+  let max = 0;
+  for (let i = 0; i <= 26 * 30; i++) {
+    const pose = { ...idle, time: i / 30 };
+    const front = tailSway(pose, 0);
+    const back = tailSway({ ...pose, yaw: Math.PI }, 0);
+    assert.ok(Math.hypot(front.trail, front.drift) < 0.18);
+    assert.ok(Math.abs(front.lift) <= 0.028);
+    assert.ok(Math.abs(front.trail + back.trail) < 1e-8);
+    assert.ok(Math.abs(front.drift + back.drift) < 1e-8);
+    assert.ok(front.twist === 0);
+    min = Math.min(min, front.drift);
+    max = Math.max(max, front.drift);
+  }
+  assert.ok(min < -0.03 && max > 0.03);
+});
+
+test('steps alternate the sway and fast turns have limited twist', () => {
+  const step = { ...idle, walk: 1, stride: Math.PI / 2 };
+  const first = tailSway(step, 0);
+  const next = tailSway({ ...step, stride: step.stride + Math.PI }, 0);
+  const rest = tailSway(idle, 0);
+  assert.ok(first.drift > rest.drift && next.drift < rest.drift);
+  assert.ok(first.trail > rest.trail && next.trail > rest.trail);
+  const left = tailSway(idle, 5.5);
+  const right = tailSway(idle, -5.5);
+  assert.ok(left.twist < 0 && Math.abs(left.twist) <= 0.24);
+  assert.equal(right.twist, -left.twist);
 });

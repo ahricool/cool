@@ -143,6 +143,9 @@ export function createDaylight(
   let state = daylightAt(10.5);
   const lastShadowPosition = new THREE.Vector3();
   let lastCaster: THREE.DirectionalLight | undefined;
+  let lastShadowFrame = -Infinity;
+  let casterChanged = false;
+  let deferred = false;
   return {
     get state() {
       return state;
@@ -151,42 +154,57 @@ export function createDaylight(
       state = daylightAt(hour, wet);
       sun.position.copy(state.sunPosition);
       sun.color.copy(state.sunColor);
-      sun.intensity = state.sunIntensity;
-      sun.visible = state.sunIntensity > 0.02;
-      sun.castShadow =
-        sun.visible && state.day > 0.04 && state.shadowStrength > 0.02;
+      // Three.js specializes programs by light and shadow counts. Keep two
+      // directional lights, four lanterns and one shadow slot through dusk,
+      // even when rain or twilight suppresses the actual shadow.
+      sun.intensity = state.sunIntensity > 0.02 ? state.sunIntensity : 0;
       sky.color.copy(state.skyColor);
       sky.groundColor.copy(state.groundColor);
       sky.intensity = state.ambientIntensity;
       moon.position.copy(state.moonPosition);
-      moon.intensity = state.moonIntensity;
-      moon.visible = state.moonIntensity > 0.02;
-      moon.castShadow = !sun.castShadow && state.moonShadowStrength > 0.005;
-      const caster = sun.castShadow ? sun : moon.castShadow ? moon : undefined;
+      moon.intensity = state.moonIntensity > 0.02 ? state.moonIntensity : 0;
+      const sunlight =
+        sun.intensity > 0 && state.day > 0.04 && state.shadowStrength > 0.02;
+      moon.castShadow = !sunlight && state.moonShadowStrength > 0.005;
+      sun.castShadow = !moon.castShadow;
+      const caster = sunlight ? sun : moon.castShadow ? moon : undefined;
+      casterChanged = caster !== lastCaster;
       if (caster) {
         caster.shadow.intensity =
           caster === moon ? state.moonShadowStrength : state.shadowStrength;
         caster.shadow.radius = caster === moon ? 1.8 : 1.45;
         if (
-          caster !== lastCaster ||
+          casterChanged ||
           lastShadowPosition.distanceToSquared(caster.position) > shadowMove
         ) {
           renderer.shadowMap.needsUpdate = true;
           lastShadowPosition.copy(caster.position);
         }
+      } else {
+        sun.shadow.intensity = 0;
+        // A first frame under cloud still needs a valid depth texture.
+        if (!sun.shadow.map) renderer.shadowMap.needsUpdate = true;
       }
       lastCaster = caster;
-      const lamplit = state.lampIntensity > 0.02;
-      lamps.forEach((light) => {
-        light.intensity = state.lampIntensity * lampStrength;
-        // Hidden lights drop out of the toon shader. Daytime otherwise pays for
-        // four point lights on every fragment of the meadow.
-        light.visible = lamplit;
-      });
+      const intensity =
+        state.lampIntensity > 0.02 ? state.lampIntensity * lampStrength : 0;
+      for (const lamp of lamps) lamp.intensity = intensity;
+    },
+    // Called after both lighting and character motion have requested updates.
+    // Use wall time here: reduced motion freezes the scene's animation clock.
+    prepareShadow(now: number, dragging: boolean) {
+      const shadow = renderer.shadowMap;
+      const requested = shadow.needsUpdate || deferred;
+      deferred =
+        requested && dragging && !casterChanged && now - lastShadowFrame < 100;
+      shadow.needsUpdate = requested && !deferred;
+      if (shadow.needsUpdate) lastShadowFrame = now;
+      casterChanged = false;
+      return deferred;
     },
     /** Candle-like flicker for the lantern lights. */
     flicker(time: number) {
-      if (!lamps[0]?.visible) return;
+      if (state.lampIntensity <= 0.02) return;
       lamps.forEach((light, i) => {
         light.intensity =
           state.lampIntensity *

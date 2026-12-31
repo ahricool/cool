@@ -11,6 +11,7 @@ import { createGardenLife } from './life';
 import { createLandscape } from './landscape';
 import { valley } from './layout';
 import { createMenuOverlay } from './menu';
+import { createGroundPicker } from './picking';
 import { createRain } from './rain';
 import { createSnow } from './snow';
 import type { SparkleModel } from './sparkle-model';
@@ -56,6 +57,8 @@ export interface WelcomeWorld {
   dispose(): void;
   skyColor(): string;
   setHour(hour: number): void;
+  setDraggingTime(active: boolean): void;
+  setClockPaused(paused: boolean): void;
   setWeather(weather: Weather): void;
 }
 
@@ -190,6 +193,9 @@ export async function mountWelcomeWorld(
     wet = 0,
     snowfall = 0;
   let weatherTarget: Weather = 'clear';
+  let pendingHour: number | undefined;
+  let draggingTime = false;
+  let finishDrag = false;
   function fade(value: number, target: boolean, dt: number) {
     const end = target ? 1 : 0;
     return reducedMotion.matches || Math.abs(end - value) < 0.005
@@ -201,7 +207,11 @@ export async function mountWelcomeWorld(
     const previousCloud = wet + snowfall;
     wet = fade(wet, weatherTarget === 'rain', dt);
     snowfall = fade(snowfall, weatherTarget === 'snow', dt);
-    if (previousCloud !== wet + snowfall) applyLight();
+    // Consume only the latest input, together with this frame's cloud cover.
+    if (pendingHour !== undefined) {
+      setHour(pendingHour);
+      pendingHour = undefined;
+    } else if (previousCloud !== wet + snowfall) applyLight();
 
     const state = daylight.state;
     shared.time.value = time;
@@ -282,7 +292,7 @@ export async function mountWelcomeWorld(
       renderer,
       scene,
       camera,
-      reducedMotion.matches ? undefined : time,
+      reducedMotion.matches || finishDrag ? undefined : time,
     );
     if (composer) {
       const glow = bloomStrength > 0.01;
@@ -374,7 +384,10 @@ export async function mountWelcomeWorld(
       menuReady = true;
       menu?.layout();
     }
-    if (now - last < 33 && !reducedMotion.matches) {
+    // A moving thumb shares the canvas with the scene. Give it a 60 Hz
+    // budget without doubling the idle frame rate when held still.
+    const interval = draggingTime && pendingHour !== undefined ? 16 : 33;
+    if (now - last < interval && !reducedMotion.matches && !finishDrag) {
       frame = requestAnimationFrame(draw);
       return;
     }
@@ -404,10 +417,15 @@ export async function mountWelcomeWorld(
     }
     time += dt;
     animate(dt);
+    if (renderer.shadowMap.enabled && daylight.prepareShadow(now, draggingTime))
+      requestRender();
     const start = performance.now();
     present();
-    if (performance.now() - start > 45) slowFrames++;
+    // A temporary input burst must not permanently lower the scene quality.
+    if (!draggingTime && !finishDrag && performance.now() - start > 45)
+      slowFrames++;
     else slowFrames = Math.max(0, slowFrames - 1);
+    finishDrag = false;
     if (slowFrames >= 6 && !degraded) {
       degraded = true;
       renderer.setPixelRatio(1);
@@ -473,7 +491,7 @@ export async function mountWelcomeWorld(
   // A short press without dragging the view sends Sparkle to that spot.
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  let ground: THREE.Mesh[] = [];
+  let pickGround: ReturnType<typeof createGroundPicker>;
   let press: { x: number; y: number; at: number } | undefined;
   function pointerDown(event: PointerEvent) {
     if (event.pointerType === 'touch') gesture.start(event);
@@ -506,7 +524,7 @@ export async function mountWelcomeWorld(
       -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
     );
     raycaster.setFromCamera(pointer, camera);
-    const hit = raycaster.intersectObjects(ground, false)[0]?.point;
+    const hit = pickGround(raycaster.ray);
     // Only the floor counts: roofs, trees and walls in front of it do not.
     if (
       hit &&
@@ -546,10 +564,12 @@ export async function mountWelcomeWorld(
     rain = createRain(mobile);
     snow = createSnow(mobile);
     const garden = createWelcomeGarden(shared, ramp, batches);
-    ground = [...garden.children, ...landscape.peak.children].filter(
-      (object): object is THREE.Mesh =>
-        object instanceof THREE.Mesh &&
-        object.material instanceof THREE.MeshToonMaterial,
+    pickGround = createGroundPicker(
+      [...garden.children, ...landscape.peak.children].filter(
+        (object): object is THREE.Mesh =>
+          object instanceof THREE.Mesh &&
+          object.material instanceof THREE.MeshToonMaterial,
+      ),
     );
     scene.add(garden, life.root, sparkle.root, rain.root, snow.flakes);
     landscape.reflection.include(sky.root);
@@ -573,6 +593,12 @@ export async function mountWelcomeWorld(
     setupPostProcessing();
     resize();
     present();
+    // Also prepare off-screen inhabitants (notably the shrine spirit) before
+    // the first orbit. Match the scene pass's output color space.
+    const target = renderer.getRenderTarget();
+    if (composer) renderer.setRenderTarget(composer.readBuffer);
+    renderer.compile(life.root, camera, scene);
+    renderer.setRenderTarget(target);
     observer.observe(host);
     if (menuControls) {
       // Insets can change even when the canvas itself stays the same size.
@@ -615,8 +641,22 @@ export async function mountWelcomeWorld(
       skyColor: () => sky.edgeColor(camera),
       setHour(hour: number) {
         if (disposed || lost) return;
-        setHour(hour);
+        pendingHour = hour;
         requestRender();
+      },
+      setClockPaused(paused: boolean) {
+        if (disposed || lost) return;
+        menu?.setClockPaused(paused);
+        requestRender();
+      },
+      setDraggingTime(active: boolean) {
+        if (disposed || lost || active === draggingTime) return;
+        draggingTime = active;
+        if (!active) {
+          finishDrag = true;
+          renderer.shadowMap.needsUpdate = true;
+          requestRender();
+        }
       },
       setWeather(weather: Weather) {
         if (disposed || lost) return;

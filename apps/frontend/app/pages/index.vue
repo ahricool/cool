@@ -10,6 +10,16 @@ const state = ref<'loading' | 'ready' | 'unavailable'>('loading');
 const { locale } = useCoolI18n();
 const english = computed(() => locale.value === 'en');
 const hour = ref(0);
+const paused = ref(false);
+const clockTitle = computed(() =>
+  english.value
+    ? paused.value
+      ? 'Resume time and weather'
+      : 'Pause time and weather'
+    : paused.value
+      ? '继续时间和天气'
+      : '暂停时间和天气',
+);
 // The menu opens on demand and only exists once the scene is ready.
 const menuOpen = ref(false);
 const timeValue = computed(() => {
@@ -23,17 +33,38 @@ watch(hour, (value) => world?.setHour(value));
 const WEATHER_MS = 60 * 1000;
 const weather = ref<Weather>('clear');
 let weatherUntil = 0;
+let weatherRemaining = WEATHER_MS;
 watch(weather, (value) => world?.setWeather(value));
 function selectWeather(value: Weather) {
   weather.value = value;
+  weatherRemaining = WEATHER_MS;
   weatherUntil = performance.now() + WEATHER_MS;
 }
 // One in-scene day per real hour. Dragging the slider pauses the clock.
 const DAY_MS = 60 * 60 * 1000;
-const dragging = ref(false);
+let dragPointer: number | undefined;
+function startDragging(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || dragPointer !== undefined)
+    return;
+  dragPointer = event.pointerId;
+  world?.setDraggingTime(true);
+}
+function releasePointer(event: PointerEvent) {
+  if (event.pointerId === dragPointer) stopDragging();
+}
+function stopDragging() {
+  if (dragPointer === undefined) return;
+  dragPointer = undefined;
+  lastTick = performance.now();
+  world?.setDraggingTime(false);
+}
+function toggleMenu() {
+  if (menuOpen.value) closeMenu();
+  else menuOpen.value = true;
+}
 function closeMenu(restoreFocus = false) {
   menuOpen.value = false;
-  dragging.value = false;
+  stopDragging();
   if (restoreFocus) trigger.value?.focus();
 }
 function onFocusOut(event: FocusEvent) {
@@ -46,19 +77,32 @@ function onFocusOut(event: FocusEvent) {
 let clock: ReturnType<typeof setInterval> | undefined;
 let motion: MediaQueryList | undefined;
 let lastTick = 0;
+// Pause only the day/night cycle and weather rolls. The world's animation
+// clock continues to drive wind, walking and falling rain or snow.
+function toggleClock() {
+  if (!paused.value) hour.value = sampleHour();
+  paused.value = !paused.value;
+  syncClock();
+  world?.setClockPaused(paused.value);
+}
 function syncClock() {
-  clearInterval(clock);
-  if (motion?.matches || state.value !== 'ready') return;
-  // Start a fresh minute without replaying time spent in reduced motion.
-  lastTick = performance.now();
-  weatherUntil = lastTick + WEATHER_MS;
+  const now = performance.now();
+  if (clock !== undefined) {
+    clearInterval(clock);
+    clock = undefined;
+    weatherRemaining = Math.max(0, weatherUntil - now);
+  }
+  if (paused.value || motion?.matches || state.value !== 'ready') return;
+  lastTick = now;
+  weatherUntil = now + weatherRemaining;
   clock = setInterval(tick, 250);
 }
 // The sky samples this same clock between the less frequent lighting/UI ticks.
 function sampleHour(now = performance.now()) {
   if (
     state.value !== 'ready' ||
-    dragging.value ||
+    paused.value ||
+    dragPointer !== undefined ||
     motion?.matches ||
     document.hidden
   )
@@ -133,6 +177,11 @@ onMounted(async () => {
     );
     if (loading.signal.aborted) return world.dispose();
     state.value = 'ready';
+    // The range can lose focus or disappear before the pointer is released.
+    const options = { signal: loading.signal };
+    window.addEventListener('pointerup', releasePointer, options);
+    window.addEventListener('pointercancel', releasePointer, options);
+    window.addEventListener('blur', stopDragging, options);
     syncTint();
     tintTimer = setInterval(syncTint, 500);
     motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -182,7 +231,7 @@ onBeforeUnmount(() => {
           :aria-label="english ? 'Toggle scene menu' : '展开或收起菜单'"
           :aria-expanded="menuOpen"
           :aria-controls="menuOpen ? 'scene-menu' : undefined"
-          @click="menuOpen = !menuOpen"
+          @click="toggleMenu"
         />
         <div
           v-if="menuOpen && state === 'ready'"
@@ -199,10 +248,19 @@ onBeforeUnmount(() => {
               step="0.1"
               :aria-label="english ? 'Time of day' : '一天中的时间'"
               :aria-valuetext="timeValue"
-              @pointerdown="dragging = true"
-              @pointerup="dragging = false"
-              @pointercancel="dragging = false"
-              @blur="dragging = false"
+              @pointerdown="startDragging"
+              @lostpointercapture="releasePointer"
+              @blur="stopDragging"
+            />
+            <button
+              type="button"
+              class="clock-toggle"
+              :aria-label="
+                english ? 'Pause time and weather' : '暂停时间和天气'
+              "
+              :aria-pressed="paused"
+              :title="clockTitle"
+              @click="toggleClock"
             />
           </div>
           <div
@@ -342,7 +400,17 @@ html[data-surface='welcome'] body {
   outline: 5px solid #862537;
   outline-offset: 2px;
 }
+/* The clock face is centred at x=42 on the 214-unit board. */
+.clock-toggle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 64px;
+  height: 100%;
+  touch-action: manipulation;
+}
 .time-ema input {
+  touch-action: none;
   appearance: none;
   position: absolute;
   left: 64px;

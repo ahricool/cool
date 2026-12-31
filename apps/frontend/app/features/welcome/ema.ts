@@ -378,7 +378,12 @@ function addIcons(
   const minuteHand = hand(0.18, 0.038, 'redDark', shared, ramp);
   hourHand.position.z = 0.06;
   minuteHand.position.z = 0.1;
-  clock.add(hourHand, minuteHand);
+  const pause = new ToonBuilder();
+  for (const x of [-0.062, 0.062])
+    pause.box(0.065, 0.21, 0.03, 'redDark', x, 0, 0.08, { outline: false });
+  const bars = pause.build(shared, ramp, { castShadow: false });
+  bars.visible = false;
+  clock.add(hourHand, minuteHand, bars);
   const track = new ToonBuilder();
   track.box(1.05, 0.065, 0.04, 'woodDark', 0, 0, 0, { outline: false });
   const thumbBuilder = new ToonBuilder();
@@ -481,6 +486,10 @@ function addIcons(
       minuteHand.rotation.z = -(hour % 1) * Math.PI * 2;
       thumb.position.x = -26 + (hour / 24) * 104;
       thumb.rotation.z = -(hour / 24) * Math.PI * 2;
+    },
+    setClockPaused(paused: boolean) {
+      hourHand.visible = minuteHand.visible = !paused;
+      bars.visible = paused;
     },
     setWeather(value: Weather) {
       marker.position.x = weatherX[value];
@@ -768,6 +777,7 @@ export function createEmaChain(shared: SharedUniforms, ramp: THREE.Texture) {
     layout,
     update,
     setHour: icons.setHour,
+    setClockPaused: icons.setClockPaused,
     setWeather: icons.setWeather,
   };
 }

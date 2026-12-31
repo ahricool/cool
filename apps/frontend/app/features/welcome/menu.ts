@@ -84,6 +84,7 @@ export function createMenuOverlay(
     layout,
     setDaylight: createMenuLighting(chain.root),
     setHour: chain.setHour,
+    setClockPaused: chain.setClockPaused,
     setWeather: chain.setWeather,
     update(time: number, dt: number, reduced: boolean) {
       shared.time.value = time;

@@ -315,15 +315,17 @@ function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
     r: number,
     tone: Tone,
     phase: number,
+    thinInterior = false,
   ) {
+    // Count even the culled flowers so the gold accents stay in place.
+    const hasPollen = (sacred || r > 0.32) && pollenCandidates++ % 5 === 0;
+    if (thinInterior && !hasPollen) return;
     const u = new THREE.Vector3(n.z, 0, -n.x).normalize();
     const v = new THREE.Vector3().crossVectors(n, u);
     const petals = batch(tone);
-    // Keep one in five yellow centers without shifting the seeded branches.
-    const middle =
-      (sacred || r > 0.32) && pollenCandidates++ % 5 === 0
-        ? center.clone().addScaledVector(n, 0.035 * r)
-        : null;
+    const middle = hasPollen
+      ? center.clone().addScaledVector(n, 0.035 * r)
+      : null;
     for (let j = 0; j < 5; j++) {
       const a = phase + (tau * j) / 5;
       const dir = u
@@ -488,12 +490,16 @@ function floweringSpray(
         pos.y < 3.03 + 0.19 * Math.sin(angle)
       )
         continue;
-      flowers.bloom(pos, normal, size, tone, a);
+      // Open up the middle of each old bough. Keep the ends and all the
+      // primary flowers of the independent sprays that shape the crown.
+      const thin =
+        sacred &&
+        !fill &&
+        (k === 2 || k === 4 || k === 5 || (k === 1 && i % 5 < 2));
+      flowers.bloom(pos, normal, size, tone, a, thin);
       // Fill the inside of the spray without shifting its outer silhouette
       // or consuming random samples that determine the next branch.
       if (k % 3 === 1 && k < blooms - 1) {
-        // Thin only interior buds on the main boughs. Preserve the outer
-        // flowers and the independent sprays covering gaps in the crown.
         if (sacred && !fill && k < 7) continue;
         const inner = normal
           .clone()
@@ -502,7 +508,7 @@ function floweringSpray(
           .clone()
           .addScaledVector(inner, spread * 0.72)
           .lerp(fork, 0.26);
-        flowers.bloom(bud, inner, size * 0.92, tone, a + 1.2);
+        flowers.bloom(bud, inner, size * 0.92, tone, a + 1.2, sacred && k < 7);
       }
     }
   }
@@ -900,6 +906,9 @@ const crownFill: Limb[] = [
   [-1.27, 3.28, -3.71, 0.76],
   [0.59, 3.32, -3.83, 0.73],
   [-1.59, 4.66, -3.42, 0.77],
+  // Bridge the west and front rims above the pond in overhead views.
+  [-3.78, 3.72, 2.38, 1.02],
+  [-3.22, 4.22, 2.09, 0.66],
 ];
 
 // A level fork above the western shelf carries both lashings. The ropes
@@ -919,9 +928,10 @@ function swingBranch(b: ToonBuilder) {
       [1.45, 2.88, -0.15, 0.18],
       [x - halfSpan, swingBranchY, z, 0.15],
       [x + halfSpan, swingBranchY, z, 0.12],
-      [3.19, 3.15, -0.05, 0.092],
-      [3.47, 3.38, 0.41, 0.059],
-      [3.22, 3.65, 0.91, 0.021],
+      // Carry the tip away from the lashings into the canopy behind them.
+      [2.98, 3.08, -0.4, 0.088],
+      [3.3, 3.26, -0.68, 0.05],
+      [3.58, 3.51, -0.93, 0.018],
     ],
     12,
     true,

@@ -44,6 +44,7 @@ import {
 } from '../../apps/frontend/app/features/welcome/ledge';
 import { createGardenLife } from '../../apps/frontend/app/features/welcome/life';
 import { createLandscape } from '../../apps/frontend/app/features/welcome/landscape';
+import { createGroundPicker } from '../../apps/frontend/app/features/welcome/picking';
 import { createPondReflections } from '../../apps/frontend/app/features/welcome/pond';
 import { createMenuLighting } from '../../apps/frontend/app/features/welcome/menu';
 import { createCherrySwing } from '../../apps/frontend/app/features/welcome/cherry';
@@ -62,6 +63,7 @@ import {
   welcomeViews,
 } from '../../apps/frontend/app/features/welcome/camera';
 import { createSparkle } from '../../apps/frontend/app/features/welcome/sparkle';
+import type { ModelPose } from '../../apps/frontend/app/features/welcome/sparkle-model';
 import {
   cascades,
   middlePool,
@@ -127,6 +129,30 @@ test('batched fans share source vertices without accumulating transforms or indi
   assert.deepEqual(batch!.index, new Uint16Array([0, 1, 2, 3, 4, 5]));
   assert.equal(triangle.getAttribute('position').getX(1), 1);
   assert.deepEqual(builder.batches(), []);
+});
+
+test('ground picking preserves the nearest front face across indexed and plain batches', () => {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8, 17, 17));
+  const roof = new THREE.Mesh(
+    new THREE.PlaneGeometry(2, 2).translate(0, 0, 2).toNonIndexed(),
+  );
+  const meshes = [floor, roof];
+  const pick = createGroundPicker(meshes);
+  const raycaster = new THREE.Raycaster();
+  for (const [x, y, z] of [
+    [0.1, 0.2, 5], // occluded by roof
+    [1.6, 3.7, 5],
+    [-3.9, -3.9, 5], // last partial block
+    [5, 5, 5], // off the ground
+    [0, 0, -5], // back faces
+  ] as const) {
+    raycaster.set(
+      new THREE.Vector3(x, y, z),
+      new THREE.Vector3(0, 0, -Math.sign(z)),
+    );
+    const expected = raycaster.intersectObjects(meshes, false)[0]?.point;
+    assert.deepEqual(pick(raycaster.ray), expected);
+  }
 });
 
 test('welcome garden has finite geometry in toon and ink batches', () => {
@@ -789,7 +815,7 @@ test('welcome pixel ratio stays modest so a fullscreen canvas does not shade 4K'
   assert.equal(welcomePixelRatio(1, false), 1);
 });
 
-test('daylight hides lanterns by day and caches shadows between sun movements', () => {
+test('daylight keeps the light counts stable and caches shadows between sun movements', () => {
   const scene = new THREE.Scene();
   const renderer = { shadowMap: { needsUpdate: false } };
   const light = createDaylight(
@@ -801,15 +827,69 @@ test('daylight hides lanterns by day and caches shadows between sun movements', 
   );
   assert.equal(lamps.length, 4);
   light.setHour(10.5);
-  assert.ok(lamps.every((lamp) => lamp.visible === false));
+  light.flicker(1);
+  assert.ok(lamps.every((lamp) => lamp.visible && lamp.intensity === 0));
   renderer.shadowMap.needsUpdate = false;
   light.setHour(10.51);
   assert.equal(renderer.shadowMap.needsUpdate, false);
   light.setHour(16);
   assert.equal(renderer.shadowMap.needsUpdate, true);
   light.setHour(0);
-  assert.ok(lamps.every((lamp) => lamp.visible));
+  assert.ok(lamps.every((lamp) => lamp.visible && lamp.intensity > 0));
   assert.equal(light.state.sunIntensity, 0);
+});
+
+test('time scrubbing never changes shader light counts across twilight and weather', () => {
+  const scene = new THREE.Scene();
+  const renderer = { shadowMap: { needsUpdate: false } };
+  const light = createDaylight(
+    scene,
+    renderer as unknown as THREE.WebGLRenderer,
+  );
+  const directional = scene.children.filter(
+    (o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight,
+  );
+  const points = scene.children.filter((o) => o instanceof THREE.PointLight);
+  for (const wet of [0, 0.5, 1]) {
+    for (let i = 0; i <= 240; i++) {
+      light.setHour(i / 10, wet);
+      light.flicker(i);
+      assert.equal(directional.filter((l) => l.visible).length, 2);
+      assert.equal(points.filter((l) => l.visible).length, 4);
+      assert.equal(directional.filter((l) => l.castShadow).length, 1);
+      if (wet === 1) assert.equal(directional[0]!.shadow.intensity, 0);
+    }
+  }
+  light.dispose();
+});
+
+test('scrubbing throttles shared shadows but flushes on caster changes and release', () => {
+  const scene = new THREE.Scene();
+  const renderer = { shadowMap: { needsUpdate: false } };
+  const light = createDaylight(
+    scene,
+    renderer as unknown as THREE.WebGLRenderer,
+  );
+  function draw(now: number, dragging = true) {
+    const deferred = light.prepareShadow(now, dragging);
+    const refresh = renderer.shadowMap.needsUpdate;
+    renderer.shadowMap.needsUpdate = false;
+    return { deferred, refresh };
+  }
+  light.setHour(12);
+  assert.ok(draw(0).refresh);
+  light.setHour(14);
+  assert.ok(draw(17).deferred);
+  renderer.shadowMap.needsUpdate = true; // character also moved
+  assert.equal(draw(50).refresh, false);
+  assert.ok(draw(100).refresh);
+  light.setHour(22);
+  assert.ok(draw(117).refresh);
+  light.setHour(23);
+  assert.ok(draw(134).deferred);
+  assert.ok(draw(150, false).refresh);
+  assert.deepEqual(draw(170, false), { deferred: false, refresh: false });
+  light.dispose();
 });
 
 test('moonlight reuses the sun shadow map and fades at dawn and under clouds', () => {
@@ -822,7 +902,8 @@ test('moonlight reuses the sun shadow map and fades at dawn and under clouds', (
   const lights = scene.children.filter(
     (l): l is THREE.DirectionalLight => l instanceof THREE.DirectionalLight,
   );
-  const casters = () => lights.filter((l) => l.visible && l.castShadow);
+  const casters = () =>
+    lights.filter((l) => l.visible && l.castShadow && l.shadow.intensity > 0);
   light.setHour(12);
   const sun = casters()[0]!;
   const dayRadius = sun.shadow.radius;
@@ -864,6 +945,17 @@ test('moonlight reuses the sun shadow map and fades at dawn and under clouds', (
   light.dispose();
 });
 
+function releaseSparkle(root: THREE.Group) {
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    const material = object.material as THREE.Material;
+    for (const value of Object.values(material))
+      if (value instanceof THREE.Texture) value.dispose();
+    material.dispose();
+  });
+}
+
 test('Sparkle keeps a faint contact blob that casts no shadow itself', () => {
   const sparkle = createSparkle(true);
   try {
@@ -872,15 +964,42 @@ test('Sparkle keeps a faint contact blob that casts no shadow itself', () => {
     assert.equal(blob.castShadow, false);
     assert.equal(blob.visible, false);
   } finally {
-    sparkle.root.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      object.geometry.dispose();
-      const material = object.material as THREE.Material;
-      for (const value of Object.values(material))
-        if (value instanceof THREE.Texture) value.dispose();
-      material.dispose();
-    });
+    releaseSparkle(sparkle.root);
   }
+});
+
+test('clicking at her feet lets Sparkle lower her hand after the route ends', (t) => {
+  const sparkle = createSparkle(true);
+  t.after(() => releaseSparkle(sparkle.root));
+  let pose: ModelPose;
+  sparkle.attachModel({
+    root: new THREE.Group(),
+    pose(next) {
+      pose = next;
+    },
+    dispose() {},
+  });
+  const light = daylightAt(12);
+  let frame = 0;
+  function tick() {
+    sparkle.update(1 / 30, ++frame / 30, light);
+    return pose;
+  }
+  while (frame < 41) tick();
+  const raised = tick();
+  assert.equal(raised.gesture, 'petal');
+  assert.ok(sparkle.goTo(raised.x, raised.z));
+  const arrived = tick();
+  assert.equal(arrived.remaining, 0);
+  assert.equal(arrived.gesture, 'petal');
+  assert.ok(arrived.gestureWeight > 0.95);
+  let weight = arrived.gestureWeight;
+  for (let i = 0; i < 20; i++) {
+    const next = tick();
+    assert.ok(next.gestureWeight <= weight);
+    weight = next.gestureWeight;
+  }
+  assert.equal(weight, 0);
 });
 
 test('two descending water ribbons meet their pools with continuous arc length', () => {
