@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gustAt } from './wind';
 
 export type Gesture = 'laugh' | 'petal' | 'rest';
 // 0.58 units/s at the original 1.675 steps/s.
@@ -28,16 +29,51 @@ export function createBlink(random: () => number) {
   };
 }
 
-// A continuous tangent along the length of the lock. Spread the bend
-// through the middle, then let only the lower section turn back inward.
-export function tailProfile(s: number) {
-  const arc = Math.sin(Math.PI * s);
-  const sweep = Math.sin(2 * Math.PI * s);
-  const curl = smoothstep(s, 0.54, 1);
+// In the GLB's bind pose the lip corners are 0.14 units from centre
+// and about 0.024 higher. Fade the correction into the cheeks.
+export function relaxedMouthOffset(x: number, y: number, z: number) {
+  const across = Math.min(1, Math.abs(x) / 0.14);
+  const fade =
+    (1 - smoothstep(Math.abs(x), 0.14, 0.29)) *
+    (1 - smoothstep(Math.abs(y - 14.985), 0.032, 0.127)) *
+    smoothstep(z, 0.55, 0.77);
+  return (0.008 - 0.024 * across * across) * fade;
+}
+
+// Cumulative bend along the original PMX tail, in radians per axis.
+// Keep the ribbon fixed. The model already hooks inward at the ends,
+// so unwind some of that curl as the lower strands approach vertical.
+export function tailDrop(s: number) {
+  const middle = smoothstep(s, 0.17, 0.54) * (1 - smoothstep(s, 0.64, 1));
+  return 0.39 * middle - 0.14 * smoothstep(s, 0.84, 1);
+}
+
+// Match the garden breeze, projected onto the character's local axes.
+// Both locks drift with the wind; only the small opening motion is mirrored.
+export function tailSway(
+  pose: {
+    time: number;
+    x: number;
+    z: number;
+    yaw: number;
+    walk: number;
+    stride: number;
+  },
+  turnRate: number,
+) {
+  const { time, x, z, yaw, walk, stride } = pose;
+  const phase = time - x * 0.12 - z * 0.18;
+  const breeze = 0.39 * Math.sin(phase * 1.76) + 0.18 * Math.sin(phase * 2.73);
+  const wind = 0.15 * breeze + 0.09 * gustAt(time, x, z);
+  const direction = Math.atan2(0.084, 0.098) - yaw;
   return {
-    outward: 0.22 + 0.045 * sweep - 0.56 * curl,
-    back: 0.36 + 0.09 * sweep - 0.77 * curl,
-    roll: -0.1 - 0.08 * arc,
+    trail:
+      walk * (0.09 + 0.075 * Math.cos(stride * 2)) - wind * Math.cos(direction),
+    drift: wind * Math.sin(direction) + walk * 0.075 * Math.sin(stride - 0.4),
+    lift:
+      walk * 0.04 * Math.abs(Math.sin(stride)) +
+      0.028 * Math.sin(time * 2.1 - 0.65),
+    twist: THREE.MathUtils.clamp(-turnRate * 0.12, -0.24, 0.24),
   };
 }
 

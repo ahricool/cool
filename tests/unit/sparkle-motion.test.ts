@@ -8,8 +8,10 @@ import {
   footPath,
   gestureAt,
   legSolver,
+  relaxedMouthOffset,
   stepLength,
-  tailProfile,
+  tailDrop,
+  tailSway,
 } from '../../apps/frontend/app/features/welcome/sparkle-motion';
 
 test('the heel, sole and toe stay grounded in turn as weight transfers', () => {
@@ -115,6 +117,28 @@ test('gestures ease in and out and can be interrupted by a new destination', () 
   }
 });
 
+test('resting lips are level and the correction stays around the mouth', () => {
+  // Sample the centre and both corners of the lip seam in sparkle.glb.
+  const centre = 14.9708 + relaxedMouthOffset(0, 14.9708, 0.9353);
+  for (const side of [-1, 1]) {
+    const corner = 14.9934 + relaxedMouthOffset(side * 0.1306, 14.9934, 0.8962);
+    assert.ok(Math.abs(centre - corner) < 0.002);
+    assert.ok(relaxedMouthOffset(side * 0.3, 14.985, 0.9) === 0);
+  }
+  assert.ok(relaxedMouthOffset(0, 15.2, 1) === 0);
+  assert.ok(relaxedMouthOffset(0, 14.985, 0.4) === 0);
+});
+
+test('only laughing releases the resting expression and interruptions fade it out', () => {
+  for (const gesture of ['rest', 'petal'] as const) {
+    assert.equal(gestureAt(gesture, 1.4).smile, 0);
+  }
+  assert.equal(gestureAt('laugh', 1.4).smile, 1);
+  assert.equal(gestureAt('laugh', 1.4, 0.5).smile, 0.5);
+  assert.equal(gestureAt('laugh', 1.4, 0).smile, 0);
+  assert.equal(gestureAt('laugh', 2.5).smile, 0);
+});
+
 test('blinks close faster than they reopen, with at most one repeat', () => {
   assert.equal(blinkAt(0), 0);
   assert.equal(blinkAt(0.1), 1);
@@ -147,17 +171,45 @@ test('forearm and fingers follow the shoulder and relax before it settles', () =
   }
 });
 
-test('twin tails bend gradually past the shoulders and curve inward at the ends', () => {
-  const tangent = (s: number) => {
-    const { outward, back } = tailProfile(s);
-    return new Vector3(outward, -1, -back).normalize();
-  };
-  let previous = tangent(0);
+test('twin tails hang below fixed ribbons without hooking the tips inward', () => {
+  assert.equal(tailDrop(0.12), 0);
+  const middle = tailDrop(0.65);
+  assert.ok(middle > 0.3 && middle < 0.4);
+  assert.ok(tailDrop(1) < 0 && tailDrop(1) > -middle / 2);
   for (let i = 1; i <= 13; i++) {
-    const next = tangent(i / 13);
-    assert.ok(previous.angleTo(next) < 0.25);
-    if (i <= 7) assert.ok(next.x > 0 && next.z < 0);
-    previous = next;
+    assert.ok(Math.abs(tailDrop(i / 13) - tailDrop((i - 1) / 13)) < 0.19);
   }
-  assert.ok(previous.x < 0 && previous.z > 0);
+});
+
+const idle = { time: 0, x: 0, z: 0, yaw: 0, walk: 0, stride: 0 };
+
+test('idle tails move gently with the same breeze in either facing direction', () => {
+  let min = 0;
+  let max = 0;
+  for (let i = 0; i <= 26 * 30; i++) {
+    const pose = { ...idle, time: i / 30 };
+    const front = tailSway(pose, 0);
+    const back = tailSway({ ...pose, yaw: Math.PI }, 0);
+    assert.ok(Math.hypot(front.trail, front.drift) < 0.18);
+    assert.ok(Math.abs(front.lift) <= 0.028);
+    assert.ok(Math.abs(front.trail + back.trail) < 1e-8);
+    assert.ok(Math.abs(front.drift + back.drift) < 1e-8);
+    assert.ok(front.twist === 0);
+    min = Math.min(min, front.drift);
+    max = Math.max(max, front.drift);
+  }
+  assert.ok(min < -0.03 && max > 0.03);
+});
+
+test('steps alternate the sway and fast turns have limited twist', () => {
+  const step = { ...idle, walk: 1, stride: Math.PI / 2 };
+  const first = tailSway(step, 0);
+  const next = tailSway({ ...step, stride: step.stride + Math.PI }, 0);
+  const rest = tailSway(idle, 0);
+  assert.ok(first.drift > rest.drift && next.drift < rest.drift);
+  assert.ok(first.trail > rest.trail && next.trail > rest.trail);
+  const left = tailSway(idle, 5.5);
+  const right = tailSway(idle, -5.5);
+  assert.ok(left.twist < 0 && Math.abs(left.twist) <= 0.24);
+  assert.equal(right.twist, -left.twist);
 });

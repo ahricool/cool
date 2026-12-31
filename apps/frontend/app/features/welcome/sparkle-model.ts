@@ -4,7 +4,9 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import {
   ankleHeight,
   gestureAt,
-  tailProfile,
+  relaxedMouthOffset,
+  tailDrop,
+  tailSway,
   legSolver,
   footPath,
   type Gesture,
@@ -13,6 +15,33 @@ import { surfaceAt } from './walk';
 import type { SharedUniforms } from './toon';
 
 export const sparkleModelUrl = '/models/sparkle.glb';
+
+// The base mesh already smiles. Level the lip seam with one relative
+// morph, applying the same offset to both lips and the mouth interior.
+function addRelaxedMouth(part: THREE.SkinnedMesh) {
+  const { geometry, morphTargetDictionary, morphTargetInfluences } = part;
+  const targets = geometry.morphAttributes.position;
+  if (
+    !geometry.morphTargetsRelative ||
+    !targets ||
+    !morphTargetDictionary ||
+    !morphTargetInfluences
+  )
+    return;
+
+  const position = geometry.getAttribute('position');
+  const offsets = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    offsets[i * 3 + 1] = relaxedMouthOffset(
+      position.getX(i),
+      position.getY(i),
+      position.getZ(i),
+    );
+  }
+  morphTargetDictionary.relaxedMouth = targets.length;
+  targets.push(new THREE.BufferAttribute(offsets, 3));
+  morphTargetInfluences.push(1);
+}
 
 /** Standing height in scene units. */
 const HEIGHT = 1.35;
@@ -74,75 +103,6 @@ export interface ModelPose {
   gestureWeight: number;
 }
 
-/**
- * Shape the locks in bind space once. Use the same bone weights as the skin
- * so the rounded shoulder section flows into the separated tips. The ink
- * hull shares the geometry, and the ribbon, bangs and scalp stay untouched.
- */
-function shapeTail(
-  hair: THREE.SkinnedMesh,
-  chain: string[],
-  points: THREE.Vector3[],
-  frames: THREE.Quaternion[],
-  directions: THREE.Vector3[],
-) {
-  const sections = new Map<
-    number,
-    {
-      center: THREE.Vector3;
-      width: THREE.Vector3;
-      depth: THREE.Vector3;
-      x: number;
-      z: number;
-    }
-  >();
-  for (let i = 1; i < directions.length; i++) {
-    const index = hair.skeleton.bones.findIndex(
-      (bone) => bone.name === chain[i],
-    );
-    const t = i / (chain.length - 1);
-    const neck =
-      THREE.MathUtils.smoothstep(t, 0.05, 0.3) *
-      (1 - THREE.MathUtils.smoothstep(t, 0.28, 0.8));
-    const ends = THREE.MathUtils.smoothstep(t, 0.34, 0.86);
-    const inverse = frames[i]!.clone().invert();
-    const axis = directions[i]!;
-    const depth = new THREE.Vector3()
-      .crossVectors(axis, new THREE.Vector3(1, 0, 0))
-      .normalize();
-    const width = new THREE.Vector3().crossVectors(depth, axis);
-    sections.set(index, {
-      center: points[i]!,
-      width: width.applyQuaternion(inverse),
-      depth: depth.applyQuaternion(inverse),
-      x: 0.13 * neck - 0.21 * ends,
-      z: 0.38 * neck + 0.09 * ends,
-    });
-  }
-  const position = hair.geometry.getAttribute('position');
-  const skinIndex = hair.geometry.getAttribute('skinIndex');
-  const skinWeight = hair.geometry.getAttribute('skinWeight');
-  const vertex = new THREE.Vector3(),
-    offset = new THREE.Vector3(),
-    delta = new THREE.Vector3();
-  for (let i = 0; i < position.count; i++) {
-    vertex.fromBufferAttribute(position, i);
-    delta.set(0, 0, 0);
-    for (let j = 0; j < 4; j++) {
-      const weight = skinWeight.getComponent(i, j);
-      if (!weight) continue;
-      const section = sections.get(skinIndex.getComponent(i, j));
-      if (!section) continue;
-      const { center, width, depth, x, z } = section;
-      offset.subVectors(vertex, center);
-      delta.addScaledVector(width, weight * x * offset.dot(width));
-      delta.addScaledVector(depth, weight * z * offset.dot(depth));
-    }
-    vertex.add(delta);
-    position.setXYZ(i, vertex.x, vertex.y, vertex.z);
-  }
-}
-
 export async function loadSparkleModel(
   shared: SharedUniforms,
   ramp: THREE.Texture,
@@ -189,6 +149,8 @@ export async function loadSparkleModel(
   };
   for (const part of parts) {
     const source = part.material as THREE.MeshStandardMaterial;
+    if (['脸', '口腔', '牙齿', '舌头'].includes(source.name))
+      addRelaxedMouth(part);
     // Painted MMD textures under the scene's soft two-tone cel light.
     const material = new THREE.MeshToonMaterial({
       name: source.name,
@@ -204,10 +166,47 @@ export async function loadSparkleModel(
     // Keep gentler saturation and softer shadows on the face and skin.
     const isHair = source.name === '头发';
     const face = faceParts.has(source.name);
-    const skin = source.name === '皮肤';
+    const isFaceMesh = source.name === '脸';
+    const skin = source.name === '皮肤' || isFaceMesh;
     const fill = face ? 0.69 : skin ? 0.56 : 0;
+    // Keep a hint of blush in the shadows, with most warmth from nearby lanterns.
+    // At the horizon dayInk reaches 0.639, ending the lift by sunrise.
+    const nightLift = skin
+      ? `if (dayInk < .639) {
+        float night = 1. - smoothstep(.55, .639, dayInk);
+        float lamp = 0.;
+        #if NUM_POINT_LIGHTS > 0
+          vec3 skinNormal = normalize(normal);
+          for (int i = 0; i < NUM_POINT_LIGHTS; i++) {
+            vec3 toLamp = pointLights[i].position + vViewPosition;
+            float distanceToLamp = length(toLamp);
+            float proximity = 1. - smoothstep(.35, 3.1, distanceToLamp);
+            float facing = smoothstep(-.35, 1., dot(skinNormal, toLamp / max(distanceToLamp, .0001)));
+            lamp += proximity * (.17 + .83 * facing);
+          }
+        #endif
+        vec3 amber = .07 * outgoingLight + diffuseColor.rgb * vec3(.33, .155, .04) * min(lamp, 1.);
+        float moonBlue = max(outgoingLight.b - outgoingLight.g, 0.);
+        float skinLuma = dot(outgoingLight, vec3(.2126, .7152, .0722));
+        float shade = 1. - smoothstep(.16, .39, skinLuma);
+        vec3 blush = shade * (outgoingLight * vec3(.21, .09, .04) + moonBlue * vec3(.34, 0., -.42));
+        outgoingLight += night * mix(blush, amber, .75);
+      }`
+      : '';
     material.onBeforeCompile = (shader) => {
       shader.uniforms.dayInk = shared.ink;
+      if (isFaceMesh && material.map) {
+        // The lip seam sits at (512, 646) on the 1024px face atlas.
+        // Blend the nail polish (#cf2b56) and under-eye marks (#e4313b)
+        // equally in linear RGB before applying the scene lighting.
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          vec2 lip = (vMapUv * 1024. - vec2(512., 646.)) / vec2(55., 15.);
+          float tint = .65 * (1. - smoothstep(0., 1., dot(lip, lip)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.700, .0274, .0684), tint);`,
+        );
+      }
       shader.fragmentShader = (
         'uniform float dayInk;\n' + shader.fragmentShader
       ).replace(
@@ -217,6 +216,7 @@ export async function loadSparkleModel(
         float luma = dot(outgoingLight, vec3(.2126,.7152,.0722));
         outgoingLight = max(mix(vec3(luma),outgoingLight, ${fill ? '1.53' : '1.94'}),0.);
         outgoingLight = pow(outgoingLight, vec3(${fill ? '1.12' : '1.3'}));
+        ${nightLift}
         ${
           isHair
             ? `float edge = 1. - saturate(dot(normal, normalize(vViewPosition)));
@@ -227,7 +227,7 @@ export async function loadSparkleModel(
       );
     };
     material.customProgramCacheKey = () =>
-      isHair ? 'sparkle-hair' : 'sparkle-' + fill;
+      isHair ? 'sparkle-hair' : `sparkle-${fill}-${skin}`;
     if (source.map) source.map.anisotropy = 4;
     // Only the colour map carries over; anything else the GLB attached goes now.
     for (const value of Object.values(source))
@@ -441,13 +441,8 @@ export async function loadSparkleModel(
     ['小指', 1.15],
   ] as const;
 
-  // Twin tails: the PMX rest pose splays them out and back as if windswept.
-  // The chain is laid along a calm hang instead (out past the shoulders and
-  // falling well behind her back, as on the official model), and damped
-  // springs bend it on top so the hair lags, overshoots and settles.
-  const hair = parts.find(
-    (part) => (part.material as THREE.Material).name === '头发',
-  );
+  // Keep the original mesh. Each joint adds only the change in bend over
+  // its segment, so gravity stays independent of the number of joints.
   const tails = (
     [
       ['zb_', 1],
@@ -461,84 +456,33 @@ export async function loadSparkleModel(
           Number(a.slice(prefix.length).split('_')[0]) -
           Number(b.slice(prefix.length).split('_')[0]),
       );
-    const points = chain.map((name) =>
-      figure.worldToLocal(
-        bones.get(name)!.bone.getWorldPosition(new THREE.Vector3()),
-      ),
-    );
-    const rests = points
+    // The last bone follows its parent and has no outgoing segment.
+    const lengths = chain
       .slice(1)
-      .map((point, i) => point.clone().sub(points[i]!));
-    const lengths = rests.map((rest) => rest.length());
-    rests.forEach((rest) => rest.normalize());
+      .map((name) => bones.get(name)!.bone.position.length());
     const total = lengths.reduce((sum, length) => sum + length, 0);
-    // Sample at segment midpoints by arc length, not by bone index.
     let along = 0;
-    const shape = lengths.map((length) => {
+    const segments = lengths.map((length, i) => {
+      const start = along / total;
       const s = (along + length / 2) / total;
       along += length;
-      const { outward, back, roll } = tailProfile(s);
-      return {
-        s,
-        target: new THREE.Vector3(side * outward, -1, -back).normalize(),
-        roll: side * roll,
-      };
-    });
-    // Each segment bends from its parent as the curve does, carrying the
-    // parent's roll along so the ribbon never kinks or twists at a joint,
-    // then turns by its keyed roll. The rotations stack down the chain, so
-    // each bone takes only F(i-1)⁻¹·F(i).
-    const bend = new THREE.Quaternion(),
-      unbend = new THREE.Quaternion();
-    const carried: THREE.Quaternion[] = [];
-    rests.forEach((rest, i) => {
-      carried.push(
-        i === 0
-          ? new THREE.Quaternion().setFromUnitVectors(rest, shape[0]!.target)
-          : bend
-              .setFromUnitVectors(shape[i - 1]!.target, shape[i]!.target)
-              .clone()
-              .multiply(carried[i - 1]!)
-              .multiply(
-                unbend.setFromUnitVectors(rests[i - 1]!, rest).invert(),
-              ),
-      );
-    });
-    const frames = carried.map((frame, i) =>
-      new THREE.Quaternion()
-        .setFromAxisAngle(shape[i]!.target, shape[i]!.roll)
-        .multiply(frame),
-    );
-    if (hair)
-      shapeTail(
-        hair,
-        chain,
-        points,
-        frames,
-        shape.map((segment) => segment.target),
-      );
-    // The tip has no outgoing segment. Its parent carries it along.
-    const segments = frames.map((frame, i) => {
-      const { s } = shape[i]!;
       return {
         name: chain[i]!,
-        aim: i === 0 ? frame : frames[i - 1]!.clone().invert().multiply(frame),
-        weight: ((0.55 + 0.9 * s) * lengths[i]!) / total,
+        drop: tailDrop(along / total) - tailDrop(start),
+        weight:
+          (THREE.MathUtils.smoothstep(s, 0.06, 0.42) * 1.3 * length) / total,
         follow: THREE.MathUtils.smoothstep(s, 0.12, 0.93),
-        settle:
-          ((1 - THREE.MathUtils.smoothstep(s, 0.05, 0.48)) * 3 * lengths[i]!) /
-          total,
-        phase: s * 4.2,
       };
     });
     return {
       side,
       segments,
-      trail: new Spring(55, 10),
-      lift: new Spring(50, 9),
-      twist: new Spring(42, 9),
-      endTrail: new Spring(34, 7),
-      endLift: new Spring(30, 6.8),
+      trail: new Spring(86, 12),
+      lift: new Spring(74, 11),
+      twist: new Spring(70, 11),
+      endTrail: new Spring(45, 8),
+      endLift: new Spring(38, 7.5),
+      endTwist: new Spring(42, 8),
     };
   });
   // Measure the actual skinned leg chains before the first pose.
@@ -973,59 +917,39 @@ export async function loadSparkleModel(
           (1 - front) * Math.max(0.045, bend * 0.86 + 0.045);
         turn(panel.name, flare, 0, panel.side * (0.045 + Math.abs(bend) * 0.1));
       }
+      // Only the laugh gesture releases the resting mouth and lifts the brows.
+      morph('relaxedMouth', 1 - action.smile);
+      morph('にこり', action.smile * 0.6);
       // Both expressions move the lids. Keep their combined weight <= 1.
       const smileEyes = action.smile * 0.9;
-      morph('にこり', 0.35 + action.smile * 0.25);
       morph('笑い', smileEyes);
       morph('まばたき', p.blink * (1 - smileEyes));
 
-      // The ribbon follows the head, while gravity and inertia carry the
-      // motion through the lengths and then the tips.
+      const sway = tailSway(
+        p,
+        yawRate +
+          neckLookSpring.velocity * 0.22 +
+          headLookSpring.velocity * 0.3,
+      );
+      // A nod or tilt pulls the ribbons first. The free lengths lag behind
+      // and settle even after the head has stopped moving.
+      const pull = sway.trail - headPitchSpring.velocity * 0.24;
+      const drift = sway.drift - headTiltSpring.velocity * 0.28;
       for (const tail of tails) {
-        const phase = tail.side > 0 ? 0 : 1.9;
-        const breeze =
-          Math.sin(p.time * 1.5 + phase) * 0.22 +
-          Math.sin(p.time * 2.9 + phase * 2) * 0.08;
-        // Walking trails them back and each step bounces them.
-        const trail = tail.trail.step(
-          p.walk * 0.17 +
-            Math.cos(p.stride * 2) * p.walk * 0.095 +
-            breeze * 0.24 +
-            0.055 * chuckle,
-          dt,
-        );
-        const headTurnRate = yawRate + neckLookSpring.velocity * 0.45;
-        const lift = tail.lift.step(
-          breeze * 0.28 +
-            Math.abs(swing) * 0.11 -
-            headTurnRate * tail.side * 0.065 -
-            headTilt * tail.side * 0.18,
-          dt,
-        );
-        const twist = tail.twist.step(
-          THREE.MathUtils.clamp(-headTurnRate * 0.3, -0.6, 0.6),
-          dt,
-        );
+        const trail = tail.trail.step(pull, dt);
+        const lift = tail.lift.step(sway.lift + drift * tail.side, dt);
+        const twist = tail.twist.step(sway.twist, dt);
         const endTrail = tail.endTrail.step(trail, dt);
         const endLift = tail.endLift.step(lift, dt);
-        for (const segment of tail.segments) {
-          const { weight, follow, settle } = segment;
-          const wave =
-            Math.sin(p.time * 2.4 - segment.phase + phase) *
-            (0.04 + p.walk * 0.04);
-          // Counter some head tilt near the ribbon so the lower locks
-          // hang down instead of rotating rigidly with the face.
-          euler.set(
-            (THREE.MathUtils.lerp(trail, endTrail, follow) + wave * 0.6) *
-              weight -
-              headPitch * settle,
-            twist * weight,
-            (THREE.MathUtils.lerp(lift, endLift, follow) + wave) *
-              tail.side *
-              weight -
-              headTilt * settle,
+        const endTwist = tail.endTwist.step(twist, dt);
+        for (const { name, drop, weight, follow } of tail.segments) {
+          turn(
+            name,
+            THREE.MathUtils.lerp(trail, endTrail, follow) * weight - drop,
+            THREE.MathUtils.lerp(twist, endTwist, follow) * weight,
+            (THREE.MathUtils.lerp(lift, endLift, follow) * weight - drop) *
+              tail.side,
           );
-          rotate(segment.name, delta.setFromEuler(euler).multiply(segment.aim));
         }
       }
     },
