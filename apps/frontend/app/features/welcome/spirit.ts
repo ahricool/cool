@@ -85,22 +85,23 @@ function stoneFox(shared: SharedUniforms, ramp: THREE.Texture) {
   tail.computeVertexNormals();
   b.part(tail, 'stone', 0, 0, 0, plain);
 
-  // A slightly turned head exposes the long muzzle in the frontal view.
+  // The slight turn keeps the tapered muzzle visible from the approach.
   const pose = new THREE.Matrix4()
     .makeRotationY(0.32)
     .setPosition(0, 0.532, 0.055);
   b.withTransform(pose, () => {
     b.ball(0.085, 'stone', 0, 0, 0, [1, 0.97, 1.13], plain, 2);
+    const snout = 0.178;
     b.beam(
       [0, -0.013, 0.045],
-      [0, -0.032, 0.178],
-      0.062,
-      'stoneLight',
-      0.019,
+      [0, -0.032, snout],
+      0.042,
+      'stone',
+      0.016,
       plain,
       9,
     );
-    b.ball(0.015, 'roofEdge', 0, -0.026, 0.178, [1, 0.73, 0.82], plain);
+    b.ball(0.014, 'roofEdge', 0, -0.026, snout, [1, 0.73, 0.82], plain);
     for (const side of [-1, 1]) {
       const tilt = -side * 0.21;
       b.cylinder(0.049, 0.003, 0.129, 'stone', side * 0.059, 0.087, -0.027, 6, {
