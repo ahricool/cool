@@ -98,6 +98,37 @@ const fills = (world: THREE.Group) =>
       object.material instanceof THREE.MeshToonMaterial,
   );
 
+test('batched fans share source vertices without accumulating transforms or indices', () => {
+  const builder = new ToonBuilder();
+  const triangle = new THREE.BufferGeometry();
+  const data = new THREE.InterleavedBuffer(
+    new Float32Array([0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1]),
+    6,
+  );
+  triangle.setAttribute(
+    'position',
+    new THREE.InterleavedBufferAttribute(data, 3, 0),
+  );
+  triangle.setAttribute(
+    'normal',
+    new THREE.InterleavedBufferAttribute(data, 3, 3),
+  );
+  triangle.setIndex([0, 1, 2]);
+  for (const x of [2, 5])
+    builder.part(triangle, 'blossom', x, 0, 0, {
+      outline: false,
+      scale: [2, 1, 1],
+    });
+  const [batch] = builder.batches();
+  assert.deepEqual(
+    batch!.position,
+    new Float32Array([2, 0, 0, 4, 0, 0, 2, 1, 0, 5, 0, 0, 7, 0, 0, 5, 1, 0]),
+  );
+  assert.deepEqual(batch!.index, new Uint16Array([0, 1, 2, 3, 4, 5]));
+  assert.equal(triangle.getAttribute('position').getX(1), 1);
+  assert.deepEqual(builder.batches(), []);
+});
+
 test('welcome garden has finite geometry in toon and ink batches', () => {
   const world = createWelcomeGarden();
   try {

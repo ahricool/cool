@@ -63,7 +63,6 @@ const cherries = [
   } satisfies Cherry & { matrix: THREE.Matrix4 };
 });
 const tau = Math.PI * 2;
-type Point = THREE.Vector3Tuple;
 type Limb = [number, number, number, number];
 
 // Stretch only the old crown above its first fork, leaving the roots,
@@ -332,37 +331,34 @@ function makeFlowers(b: ToonBuilder, { sacred, color }: Cherry) {
         .multiplyScalar(Math.cos(a))
         .addScaledVector(v, Math.sin(a));
       const side = new THREE.Vector3().crossVectors(n, dir);
-      const point = (x: number, y: number): Point =>
-        center
-          .clone()
-          .addScaledVector(dir, x * r)
-          .addScaledVector(side, y * r)
-          .addScaledVector(n, x * r * 0.105)
-          .toArray();
-      const edge = sacred
-        ? [
-            point(0.48, -0.35),
-            point(0.95, -0.32),
-            point(0.83, 0),
-            point(0.95, 0.32),
-            point(0.48, 0.35),
-          ]
-        : [
-            point(0.48, -0.35),
-            point(0.97, -0.24),
-            point(0.97, 0.24),
-            point(0.48, 0.35),
-          ];
-      // Each petal is a planar fan. Keep its vertices separate from the
-      // adjacent petal so that the crease between them stays visible.
-      petals.push(...center);
-      for (const point of edge) petals.push(...point);
-      if (middle)
-        batch('pollen').push(
-          ...middle,
-          ...point(0.19, -0.14),
-          ...point(0.19, 0.14),
+      const point = (out: number[], x: number, y: number) => {
+        const along = x * r,
+          across = y * r,
+          lift = along * 0.105;
+        out.push(
+          center.x + dir.x * along + side.x * across + n.x * lift,
+          center.y + dir.y * along + side.y * across + n.y * lift,
+          center.z + dir.z * along + side.z * across + n.z * lift,
         );
+      };
+      // Each fan keeps its own corners so adjacent petals retain the crease.
+      petals.push(center.x, center.y, center.z);
+      point(petals, 0.48, -0.35);
+      if (sacred) {
+        point(petals, 0.95, -0.32);
+        point(petals, 0.83, 0);
+        point(petals, 0.95, 0.32);
+      } else {
+        point(petals, 0.97, -0.24);
+        point(petals, 0.97, 0.24);
+      }
+      point(petals, 0.48, 0.35);
+      if (middle) {
+        const pollen = batch('pollen');
+        pollen.push(middle.x, middle.y, middle.z);
+        point(pollen, 0.19, -0.14);
+        point(pollen, 0.19, 0.14);
+      }
     }
   }
   function finish() {
