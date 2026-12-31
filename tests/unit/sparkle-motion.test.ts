@@ -3,10 +3,13 @@ import { test } from 'node:test';
 import { Quaternion, Vector3 } from 'three';
 import {
   ankleHeight,
+  blinkAt,
+  createBlink,
   footPath,
   gestureAt,
   legSolver,
   stepLength,
+  tailProfile,
 } from '../../apps/frontend/app/features/welcome/sparkle-motion';
 
 test('the heel, sole and toe stay grounded in turn as weight transfers', () => {
@@ -110,4 +113,51 @@ test('gestures ease in and out and can be interrupted by a new destination', () 
     assert.ok(values(1.4, 0).every((v) => v === 0));
     assert.equal(neutral[name], 0);
   }
+});
+
+test('blinks close faster than they reopen, with at most one repeat', () => {
+  assert.equal(blinkAt(0), 0);
+  assert.equal(blinkAt(0.1), 1);
+  assert.ok(blinkAt(0.05) > 1 - blinkAt(0.17));
+  assert.equal(blinkAt(0.27), 0);
+  for (const fps of [24, 30, 60, 120]) {
+    const blink = createBlink(() => 0);
+    let previous = 0,
+      closures = 0;
+    for (let i = 0; i < fps * 3; i++) {
+      const value = blink(1 / fps);
+      assert.ok(value >= 0 && value <= 1);
+      assert.equal(blink(0), value);
+      if (previous < 0.98 && value >= 0.98) closures++;
+      previous = value;
+    }
+    assert.equal(closures, 2);
+  }
+});
+
+test('forearm and fingers follow the shoulder and relax before it settles', () => {
+  for (const gesture of ['laugh', 'petal'] as const) {
+    for (const seconds of [0.7, 2.5]) {
+      const action = gestureAt(gesture, seconds);
+      assert.ok(action[gesture] > action.forearm);
+      assert.ok(action.forearm > action.hand && action.hand > 0);
+    }
+    assert.equal(gestureAt(gesture, 1.4).hand, 1);
+    assert.ok(Object.values(gestureAt(gesture, 3)).every((v) => v === 0));
+  }
+});
+
+test('twin tails bend gradually past the shoulders and curve inward at the ends', () => {
+  const tangent = (s: number) => {
+    const { outward, back } = tailProfile(s);
+    return new Vector3(outward, -1, -back).normalize();
+  };
+  let previous = tangent(0);
+  for (let i = 1; i <= 13; i++) {
+    const next = tangent(i / 13);
+    assert.ok(previous.angleTo(next) < 0.25);
+    if (i <= 7) assert.ok(next.x > 0 && next.z < 0);
+    previous = next;
+  }
+  assert.ok(previous.x < 0 && previous.z > 0);
 });

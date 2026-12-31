@@ -5,21 +5,66 @@ export type Gesture = 'laugh' | 'petal' | 'rest';
 export const walkSpeed = 0.58;
 export const stepLength = walkSpeed / 1.675;
 export const ankleHeight = 0.085;
-const { smoothstep, lerp } = THREE.MathUtils;
+const { smoothstep, smootherstep, lerp } = THREE.MathUtils;
 
-// The wrist follows the shoulder, then relaxes before the arm drops.
+// Close quickly, hold for roughly one 30 Hz frame, then reopen more slowly.
+export function blinkAt(seconds: number) {
+  return smoothstep(seconds, 0, 0.085) * (1 - smoothstep(seconds, 0.12, 0.27));
+}
+
+export function createBlink(random: () => number) {
+  let elapsed = -1.2;
+  let durationScale = 1;
+  let second = false;
+  return (dt: number) => {
+    const previous = elapsed;
+    elapsed += dt;
+    if (previous < 0 && elapsed >= 0) durationScale = 0.94 + random() * 0.14;
+    if (elapsed < 0.27 * durationScale) return blinkAt(elapsed / durationScale);
+    // Leave an open interval even in a double blink. Never chain a third.
+    second = !second && random() < 0.09;
+    elapsed -= 0.27 * durationScale + (second ? 0.12 : 2.1 + random() * 3.3);
+    return 0;
+  };
+}
+
+// A continuous tangent along the length of the lock. Spread the bend
+// through the middle, then let only the lower section turn back inward.
+export function tailProfile(s: number) {
+  const arc = Math.sin(Math.PI * s);
+  const sweep = Math.sin(2 * Math.PI * s);
+  const curl = smoothstep(s, 0.54, 1);
+  return {
+    outward: 0.22 + 0.045 * sweep - 0.56 * curl,
+    back: 0.36 + 0.09 * sweep - 0.77 * curl,
+    roll: -0.1 - 0.08 * arc,
+  };
+}
+
+// Offset the joints along a smooth reach. The fingers settle last, then
+// relax before the elbow and shoulder return to rest.
 export function gestureAt(gesture: Gesture, seconds: number, weight = 1) {
   const envelope = (delay: number) =>
-    weight *
-    smoothstep(seconds, 0.38 + delay, 1.03 + delay) *
-    (1 - smoothstep(seconds, 2.18 - delay, 2.93 - delay));
-  const reach = gesture === 'rest' ? 0 : envelope(0);
-  const hand = gesture === 'rest' ? 0 : envelope(0.15);
-  const beat = Math.sin((seconds - 1.1) * 9.4);
+    gesture === 'rest'
+      ? 0
+      : weight *
+        smootherstep(seconds, 0.25 + delay, 1.15 + delay) *
+        (1 - smootherstep(seconds, 2.02 - delay * 0.5, 3 - delay * 0.35));
+  const reach = envelope(0);
+  const hand = envelope(0.18);
+  const smile =
+    gesture === 'laugh'
+      ? weight *
+        smoothstep(seconds, 0.82, 1.28) *
+        (1 - smoothstep(seconds, 1.84, 2.44))
+      : 0;
   return {
     laugh: gesture === 'laugh' ? reach : 0,
     petal: gesture === 'petal' ? reach : 0,
-    chuckle: gesture === 'laugh' ? beat * hand : 0,
+    forearm: envelope(0.075),
+    hand,
+    smile,
+    chuckle: smile * Math.sin((seconds - 1.1) * 9.4),
     palm: gesture === 'petal' ? hand : 0,
   };
 }

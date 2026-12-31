@@ -63,6 +63,7 @@ import {
   welcomeViews,
 } from '../../apps/frontend/app/features/welcome/camera';
 import { createSparkle } from '../../apps/frontend/app/features/welcome/sparkle';
+import type { ModelPose } from '../../apps/frontend/app/features/welcome/sparkle-model';
 import {
   cascades,
   middlePool,
@@ -944,6 +945,17 @@ test('moonlight reuses the sun shadow map and fades at dawn and under clouds', (
   light.dispose();
 });
 
+function releaseSparkle(root: THREE.Group) {
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.geometry.dispose();
+    const material = object.material as THREE.Material;
+    for (const value of Object.values(material))
+      if (value instanceof THREE.Texture) value.dispose();
+    material.dispose();
+  });
+}
+
 test('Sparkle keeps a faint contact blob that casts no shadow itself', () => {
   const sparkle = createSparkle(true);
   try {
@@ -952,15 +964,42 @@ test('Sparkle keeps a faint contact blob that casts no shadow itself', () => {
     assert.equal(blob.castShadow, false);
     assert.equal(blob.visible, false);
   } finally {
-    sparkle.root.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      object.geometry.dispose();
-      const material = object.material as THREE.Material;
-      for (const value of Object.values(material))
-        if (value instanceof THREE.Texture) value.dispose();
-      material.dispose();
-    });
+    releaseSparkle(sparkle.root);
   }
+});
+
+test('clicking at her feet lets Sparkle lower her hand after the route ends', (t) => {
+  const sparkle = createSparkle(true);
+  t.after(() => releaseSparkle(sparkle.root));
+  let pose: ModelPose;
+  sparkle.attachModel({
+    root: new THREE.Group(),
+    pose(next) {
+      pose = next;
+    },
+    dispose() {},
+  });
+  const light = daylightAt(12);
+  let frame = 0;
+  function tick() {
+    sparkle.update(1 / 30, ++frame / 30, light);
+    return pose;
+  }
+  while (frame < 41) tick();
+  const raised = tick();
+  assert.equal(raised.gesture, 'petal');
+  assert.ok(sparkle.goTo(raised.x, raised.z));
+  const arrived = tick();
+  assert.equal(arrived.remaining, 0);
+  assert.equal(arrived.gesture, 'petal');
+  assert.ok(arrived.gestureWeight > 0.95);
+  let weight = arrived.gestureWeight;
+  for (let i = 0; i < 20; i++) {
+    const next = tick();
+    assert.ok(next.gestureWeight <= weight);
+    weight = next.gestureWeight;
+  }
+  assert.equal(weight, 0);
 });
 
 test('two descending water ribbons meet their pools with continuous arc length', () => {

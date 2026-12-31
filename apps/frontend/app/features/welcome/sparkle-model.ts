@@ -4,6 +4,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import {
   ankleHeight,
   gestureAt,
+  tailProfile,
   legSolver,
   footPath,
   type Gesture,
@@ -49,13 +50,6 @@ const unlined = new Set([
   '头饰内侧',
 ]);
 
-export type Mood = 'calm' | 'happy';
-/** Expression morphs per mood; the GLB only carries these few. */
-const moods: Record<Mood, Record<string, number>> = {
-  calm: { にこり: 0.35, 笑い: 0, にやり２: 0 },
-  happy: { にこり: 0.6, 笑い: 0.85, にやり２: 0 },
-};
-
 export interface ModelPose {
   x: number;
   y: number;
@@ -75,25 +69,10 @@ export interface ModelPose {
   look: number;
   /** Small eye darts on top of `look`, radians. */
   gaze: number;
-  mood: Mood;
   gesture: Gesture;
   gestureTime: number;
   gestureWeight: number;
 }
-
-/**
- * Twin tails' calm hang, keyed along each tail (0 at the ribbon, 1 at the
- * tip): how far a segment leans out and back per unit of drop, and how far
- * the hair ribbon rolls about its length (radians, sign mirrored per side).
- */
-const TAIL_KEYS = [
-  [0, 0.19, -0.19, -0.09],
-  [0.26, 0.09, -0.22, -0.12],
-  [0.54, 0.24, -0.5, -0.18],
-  [0.72, 0.27, -0.35, -0.24],
-  [0.82, -0.01, 0.18, -0.21],
-  [1, -0.78, 0.93, -0.13],
-] as const;
 
 /**
  * Shape the locks in bind space once. Use the same bone weights as the skin
@@ -124,8 +103,8 @@ function shapeTail(
     const t = i / (chain.length - 1);
     const neck =
       THREE.MathUtils.smoothstep(t, 0.05, 0.3) *
-      (1 - THREE.MathUtils.smoothstep(t, 0.32, 0.68));
-    const ends = THREE.MathUtils.smoothstep(t, 0.42, 0.7);
+      (1 - THREE.MathUtils.smoothstep(t, 0.28, 0.8));
+    const ends = THREE.MathUtils.smoothstep(t, 0.34, 0.86);
     const inverse = frames[i]!.clone().invert();
     const axis = directions[i]!;
     const depth = new THREE.Vector3()
@@ -136,8 +115,8 @@ function shapeTail(
       center: points[i]!,
       width: width.applyQuaternion(inverse),
       depth: depth.applyQuaternion(inverse),
-      x: 0.22 * neck - 0.15 * ends,
-      z: 0.61 * neck + 0.25 * ends,
+      x: 0.13 * neck - 0.21 * ends,
+      z: 0.38 * neck + 0.09 * ends,
     });
   }
   const position = hair.geometry.getAttribute('position');
@@ -454,7 +433,6 @@ export async function loadSparkleModel(
         part.morphTargetInfluences[index] = value;
     }
   };
-  const expression: Record<string, number> = { ...moods.calm };
   /** Finger names and how far each folds relative to the others. */
   const fingers = [
     ['人指', 0.9],
@@ -494,24 +472,16 @@ export async function loadSparkleModel(
     const lengths = rests.map((rest) => rest.length());
     rests.forEach((rest) => rest.normalize());
     const total = lengths.reduce((sum, length) => sum + length, 0);
-    // The hang as a smooth curve through TAIL_KEYS: from the ribbon heading
-    // out and back much as at rest, easing towards vertical (still well behind
-    // her back) past the shoulders, the tips flicking out a little, and the
-    // ribbon turning its broad side outwards as on the official model.
+    // Sample at segment midpoints by arc length, not by bone index.
     let along = 0;
     const shape = lengths.map((length) => {
       const s = (along + length / 2) / total;
       along += length;
-      const k = TAIL_KEYS.findIndex(([at]) => at >= s);
-      const [a, b] = [TAIL_KEYS[Math.max(0, k - 1)]!, TAIL_KEYS[k]!];
-      const f =
-        b[0] > a[0]
-          ? (1 - Math.cos((Math.PI * (s - a[0])) / (b[0] - a[0]))) / 2
-          : 0;
-      const mix = (n: 1 | 2 | 3) => THREE.MathUtils.lerp(a[n], b[n], f);
+      const { outward, back, roll } = tailProfile(s);
       return {
-        target: new THREE.Vector3(side * mix(1), -1, mix(2)).normalize(),
-        roll: side * mix(3),
+        s,
+        target: new THREE.Vector3(side * outward, -1, -back).normalize(),
+        roll: side * roll,
       };
     });
     // Each segment bends from its parent as the curve does, carrying the
@@ -539,8 +509,6 @@ export async function loadSparkleModel(
         .setFromAxisAngle(shape[i]!.target, shape[i]!.roll)
         .multiply(frame),
     );
-    // The tip bone has no segment of its own and simply follows.
-    frames.push(frames[frames.length - 1]!.clone());
     if (hair)
       shapeTail(
         hair,
@@ -549,16 +517,28 @@ export async function loadSparkleModel(
         frames,
         shape.map((segment) => segment.target),
       );
-    const aims = frames.map((frame, i) =>
-      i === 0 ? frame : frames[i - 1]!.clone().invert().multiply(frame),
-    );
+    // The tip has no outgoing segment. Its parent carries it along.
+    const segments = frames.map((frame, i) => {
+      const { s } = shape[i]!;
+      return {
+        name: chain[i]!,
+        aim: i === 0 ? frame : frames[i - 1]!.clone().invert().multiply(frame),
+        weight: ((0.55 + 0.9 * s) * lengths[i]!) / total,
+        follow: THREE.MathUtils.smoothstep(s, 0.12, 0.93),
+        settle:
+          ((1 - THREE.MathUtils.smoothstep(s, 0.05, 0.48)) * 3 * lengths[i]!) /
+          total,
+        phase: s * 4.2,
+      };
+    });
     return {
       side,
-      chain,
-      aims,
-      trail: new Spring(26, 3.2),
-      lift: new Spring(22, 3),
-      twist: new Spring(18, 3),
+      segments,
+      trail: new Spring(55, 10),
+      lift: new Spring(50, 9),
+      twist: new Spring(42, 9),
+      endTrail: new Spring(34, 7),
+      endLift: new Spring(30, 6.8),
     };
   });
   // Measure the actual skinned leg chains before the first pose.
@@ -716,7 +696,7 @@ export async function loadSparkleModel(
       }
       const neckLook = neckLookSpring.step(look, dt);
       const headLook = headLookSpring.step(neckLook, dt);
-      const eyeGaze = eyeGazeSpring.step(p.gaze, dt);
+      const eyeGaze = eyeGazeSpring.step(p.gaze * (1 - 0.85 * action.hand), dt);
       // Chin dips slightly along a natural arc while the head swings between glances.
       const turnArcDip = Math.min(
         0.045,
@@ -842,14 +822,17 @@ export async function loadSparkleModel(
               );
           if (laugh) {
             shoulder.slerp(aim(0.5, 0.21), laugh);
-            forearm.slerp(aim(2.98, 0.35 * laugh, -0.94 * laugh), laugh);
-            wrist.slerp(delta.setFromEuler(euler.set(0.04, 0.12, 0.24)), laugh);
+            forearm.slerp(aim(2.94, 0.35, -0.94), action.forearm);
+            wrist.slerp(
+              delta.setFromEuler(euler.set(0.04, 0.12, 0.24)),
+              action.hand,
+            );
           } else {
             shoulder.slerp(aim(0.62, 0.43), petal);
-            forearm.slerp(aim(1.94, 0.25, -1.32), petal);
+            forearm.slerp(aim(1.94, 0.25, -1.32), action.forearm);
             wrist.slerp(
-              delta.setFromEuler(euler.set(0.04, 0.14, -0.25 * palm)),
-              petal,
+              delta.setFromEuler(euler.set(0.04, 0.14, -0.25)),
+              action.hand,
             );
           }
         }
@@ -913,15 +896,18 @@ export async function loadSparkleModel(
           parent.copy(arm.shoulder).invert().multiply(arm.forearm),
         );
         rotate(`${side}手首`, arm.wrist);
-        const curl =
-          (0.32 + p.walk * 0.06) * (1 - arm.weight) +
-          arm.weight * (sign > 0 ? 0.055 : 0.23);
+        const open = arm.weight > 0 ? action.hand : 0;
+        const curl = THREE.MathUtils.lerp(
+          0.32 + p.walk * 0.06,
+          sign > 0 ? 0.09 : 0.23,
+          open,
+        );
         // Fingers fold towards the palm, fanning from index to pinky.
         for (const [finger, scale] of fingers)
           [0.45, 0.9, 0.68].forEach((share, i) =>
             turn(
               `${side}${finger}${'１２３'[i]}`,
-              i === 0 ? arm.weight * (scale - 1) * 1.06 : 0,
+              i === 0 ? open * (scale - 1) * 1.06 : 0,
               0,
               -sign * curl * share * scale,
             ),
@@ -987,18 +973,14 @@ export async function loadSparkleModel(
           (1 - front) * Math.max(0.045, bend * 0.86 + 0.045);
         turn(panel.name, flare, 0, panel.side * (0.045 + Math.abs(bend) * 0.1));
       }
-      // Ease the face towards the mood rather than snapping between them.
-      const ease = Math.min(1, dt * 6);
-      for (const [name, value] of Object.entries(moods[p.mood])) {
-        expression[name] =
-          (expression[name] ?? 0) + (value - (expression[name] ?? 0)) * ease;
-        morph(name, expression[name]!);
-      }
-      morph('まばたき', p.blink * (1 - expression['笑い']!));
+      // Both expressions move the lids. Keep their combined weight <= 1.
+      const smileEyes = action.smile * 0.9;
+      morph('にこり', 0.35 + action.smile * 0.25);
+      morph('笑い', smileEyes);
+      morph('まばたき', p.blink * (1 - smileEyes));
 
-      // Tails trail back while walking, bounce with each step, swing out
-      // against her turns and sway in a breeze. Sized to read at the default
-      // camera distance, where she is only a few dozen pixels tall.
+      // The ribbon follows the head, while gravity and inertia carry the
+      // motion through the lengths and then the tips.
       for (const tail of tails) {
         const phase = tail.side > 0 ? 0 : 1.9;
         const breeze =
@@ -1006,16 +988,16 @@ export async function loadSparkleModel(
           Math.sin(p.time * 2.9 + phase * 2) * 0.08;
         // Walking trails them back and each step bounces them.
         const trail = tail.trail.step(
-          p.walk * 0.23 +
+          p.walk * 0.17 +
             Math.cos(p.stride * 2) * p.walk * 0.095 +
             breeze * 0.24 +
-            0.12 * chuckle,
+            0.055 * chuckle,
           dt,
         );
         const headTurnRate = yawRate + neckLookSpring.velocity * 0.45;
         const lift = tail.lift.step(
-          breeze * 0.5 +
-            Math.abs(swing) * 0.2 -
+          breeze * 0.28 +
+            Math.abs(swing) * 0.11 -
             headTurnRate * tail.side * 0.065 -
             headTilt * tail.side * 0.18,
           dt,
@@ -1024,20 +1006,27 @@ export async function loadSparkleModel(
           THREE.MathUtils.clamp(-headTurnRate * 0.3, -0.6, 0.6),
           dt,
         );
-        const count = tail.chain.length;
-        tail.chain.forEach((name, i) => {
-          // Weights rise towards the tip and sum to about 1 along the chain.
-          const weight = (0.5 + (i / count) * 1.0) / count;
-          // A gentle wave travels down the tail so the hair never hangs rigid.
+        const endTrail = tail.endTrail.step(trail, dt);
+        const endLift = tail.endLift.step(lift, dt);
+        for (const segment of tail.segments) {
+          const { weight, follow, settle } = segment;
           const wave =
-            Math.sin(p.time * 2.4 - i * 0.45 + phase) * (0.09 + p.walk * 0.08);
+            Math.sin(p.time * 2.4 - segment.phase + phase) *
+            (0.04 + p.walk * 0.04);
+          // Counter some head tilt near the ribbon so the lower locks
+          // hang down instead of rotating rigidly with the face.
           euler.set(
-            (trail + wave * 0.6) * weight,
+            (THREE.MathUtils.lerp(trail, endTrail, follow) + wave * 0.6) *
+              weight -
+              headPitch * settle,
             twist * weight,
-            (lift + wave) * tail.side * weight,
+            (THREE.MathUtils.lerp(lift, endLift, follow) + wave) *
+              tail.side *
+              weight -
+              headTilt * settle,
           );
-          rotate(name, delta.setFromEuler(euler).multiply(tail.aims[i]!));
-        });
+          rotate(segment.name, delta.setFromEuler(euler).multiply(segment.aim));
+        }
       }
     },
   };
