@@ -19,7 +19,7 @@ app/
     components.ts            # 稳定的异步组件缓存
     sakura/
       Entry.vue
-      pages/                 # Home/Post/Page/Search/About/Tags/Error
+      pages/                 # Home/Post/Page/Search/About/Tags/AgentCmd/Error
       layouts/Shell.vue
       components/            # 原有 Sakura 页面组件、文章卡片、导航、Footer、图案
       styles/                # index/tokens/navigation/base/shell/content/actions/feedback
@@ -60,6 +60,7 @@ Admin 在自己的目录中维护品牌和图案组件，避免加载公共主�
 | `/about`                         | `about`           | `/public/about`                                 |
 | `/search?q=&page=`               | `search`          | `/public/search`                                |
 | `/tags`、`/tags/:slug?page=`     | `tags`            | `/public/tags`、`/public/tags/:slug/posts`      |
+| `/agent-cmd`                     | `agentCmd`        | 主题页面承载共享的静态命令目录与筛选交互        |
 | 不存在的路径、内容 404、全局错误 | 独立 `error` 入口 | Nuxt error 根，恢复时重新挂载当前主题           |
 
 不复制 Nuxt 路由，不添加隐藏业务入口。后续完整主题只实现这些页面，不需要修改公共路由。新增全站业务 URL 才需要增加一份公共路由和对应页面契约；本次没有主题特有路由或插件机制。
