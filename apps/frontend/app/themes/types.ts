@@ -21,6 +21,7 @@ export const publicPages = [
   'search',
   'about',
   'tags',
+  'agentCmd',
 ] as const;
 export type ColorMode = 'light' | 'dark';
 export type PublicPage = (typeof publicPages)[number];
